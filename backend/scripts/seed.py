@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.core.database import SessionLocal
 from app.entity import Lecturer, Role, Room, Semester, Student, Subject, User
+from app.entity.catalog.course_section import CourseSection
 from app.security.password import hash_password
 
 
@@ -37,7 +38,13 @@ def main() -> None:
             db, "gv001", "123456", "Nguyễn Văn A", "a.nv@sis.edu.vn", Role.LECTURER
         )
         if gv.lecturer is None:
-            db.add(Lecturer(user_id=gv.id, lecturer_code="GV001", department="Khoa học máy tính"))
+            lecturer = Lecturer(
+                user_id=gv.id, lecturer_code="GV001", department="Khoa học máy tính"
+            )
+            db.add(lecturer)
+            db.flush()
+        else:
+            lecturer = gv.lecturer
 
         sv = _get_or_create_user(
             db, "sv20210001", "123456", "Trần Thị B", "b.tt@sis.edu.vn", Role.STUDENT
@@ -68,9 +75,7 @@ def main() -> None:
         sem = db.scalars(select(Semester).where(Semester.semester_code == "2026.1")).first()
         subj = db.scalars(select(Subject).where(Subject.subject_code == "IT3180")).first()
         room = db.scalars(select(Room).where(Room.room_code == "D9-301")).first()
-        if sem and subj and room and gv.lecturer:
-            from app.entity.catalog.course_section import CourseSection
-
+        if sem and subj and room and lecturer:
             if not db.scalars(
                 select(CourseSection).where(CourseSection.section_code == "150001")
             ).first():
@@ -79,7 +84,7 @@ def main() -> None:
                         section_code="150001",
                         subject_id=subj.id,
                         semester_id=sem.id,
-                        lecturer_id=gv.lecturer.id,
+                        lecturer_id=lecturer.id,
                         room_id=room.id,
                         day_of_week=2,
                         start_period=1,
@@ -91,6 +96,14 @@ def main() -> None:
                     )
                 )
 
+        db.flush()
+        if (
+            db.scalars(
+                select(CourseSection.id).where(CourseSection.section_code == "150001")
+            ).first()
+            is None
+        ):
+            raise RuntimeError("Seed không tạo được lớp học phần 150001")
         db.commit()
     print("Đã nạp dữ liệu mẫu: admin / admin, gv001 / 123456, sv20210001 / 123456")
 
