@@ -3,6 +3,7 @@ from datetime import date, datetime
 from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.timeutil import now_vn_naive
 from app.entity.base import Base, BigInt
 from app.entity.catalog.semester import Semester
 
@@ -37,7 +38,7 @@ class TuitionRate(Base):
     price_per_credit: Mapped[int] = mapped_column(BigInt, nullable=False)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), nullable=False
+        DateTime, default=now_vn_naive, server_default=func.now(), nullable=False
     )
 
     semester: Mapped[Semester] = relationship()

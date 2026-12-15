@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.timeutil import now_vn_naive
 from app.entity.auth.student import Student
 from app.entity.base import Base, BigInt
 from app.entity.tuition.tuition_invoice import TuitionInvoice
@@ -32,7 +33,9 @@ class Receipt(Base):
         BigInt, ForeignKey("TUITION_INVOICES.invoice_id", ondelete="RESTRICT"), nullable=False
     )
     amount: Mapped[int] = mapped_column(BigInt, nullable=False)
-    issued_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(
+        DateTime, default=now_vn_naive, server_default=func.now(), nullable=False
+    )
     receipt_data: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
     payment: Mapped["TuitionPayment"] = relationship(back_populates="receipt")
