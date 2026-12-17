@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.timeutil import now_vn_naive
 from app.entity.auth.student import Student
 from app.entity.base import Base, BigInt
 
@@ -30,7 +31,9 @@ class TuitionPayment(Base):
     amount: Mapped[int] = mapped_column(BigInt, nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
     payment_method: Mapped[str] = mapped_column(String(50), default="SIMULATED", nullable=False)
-    paid_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    paid_at: Mapped[datetime] = mapped_column(
+        DateTime, default=now_vn_naive, server_default=func.now(), nullable=False
+    )
 
     invoice: Mapped["TuitionInvoice"] = relationship(back_populates="payments")
     student: Mapped[Student] = relationship()
