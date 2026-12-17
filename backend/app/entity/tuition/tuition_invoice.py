@@ -14,6 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.timeutil import now_vn_naive
 from app.entity.auth.student import Student
 from app.entity.base import Base, BigInt
 from app.entity.catalog.semester import Semester
@@ -55,10 +56,14 @@ class TuitionInvoice(Base):
     )
     is_stale: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), nullable=False
+        DateTime, default=now_vn_naive, server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+        DateTime,
+        default=now_vn_naive,
+        server_default=func.now(),
+        onupdate=now_vn_naive,
+        nullable=False,
     )
 
     student: Mapped[Student] = relationship()

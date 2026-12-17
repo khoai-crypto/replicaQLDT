@@ -18,6 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.timeutil import now_vn_naive
 from app.entity.base import Base, BigInt
 
 
@@ -60,8 +61,9 @@ class AttendanceRecord(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,
+        default=now_vn_naive,
         server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        onupdate=now_vn_naive,
     )
 
 
@@ -115,8 +117,9 @@ class StudentGrade(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,
+        default=now_vn_naive,
         server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
+        onupdate=now_vn_naive,
     )
     updated_by_user_id: Mapped[int] = mapped_column(
         BigInt,
