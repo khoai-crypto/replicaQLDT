@@ -1,4 +1,4 @@
-"""Nạp dữ liệu mẫu cho môi trường dev (tài khoản được nạp sẵn vào CSDL, chưa có API tạo tài khoản).
+"""Nạp dữ liệu mẫu tối giản cho môi trường dev (học kỳ mặc định 2026.2).
 
     python -m scripts.seed
 
@@ -10,7 +10,7 @@ from datetime import date
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
-from app.entity import Lecturer, Role, Room, Semester, Student, Subject, User
+from app.entity import Lecturer, Role, Room, Student, Subject, TuitionRate, User, WeekType
 from app.entity.catalog.course_section import CourseSection
 from app.security.password import hash_password
 
@@ -56,26 +56,26 @@ def main() -> None:
                 )
             )
 
-        if not db.scalars(select(Semester).where(Semester.semester_code == "2026.1")).first():
-            db.add(
-                Semester(
-                    semester_code="2026.1",
-                    name="Học kỳ 1 năm học 2026-2027",
-                    start_date=date(2026, 9, 7),
-                    end_date=date(2027, 1, 18),
-                    num_weeks=20,
-                )
-            )
         if not db.scalars(select(Room).where(Room.room_code == "D9-301")).first():
-            db.add(Room(room_code="D9-301", building="D9", capacity=60))
+            db.add(Room(room_code="D9-301", building="D9", capacity=100))
         if not db.scalars(select(Subject).where(Subject.subject_code == "IT3180")).first():
             db.add(Subject(subject_code="IT3180", name="Nhập môn Công nghệ phần mềm", credits=3))
+        if not db.scalars(select(TuitionRate.id)).first():
+            db.add(
+                TuitionRate(
+                    cohort=None,
+                    major=None,
+                    effective_from=date(2026, 12, 1),
+                    effective_to=None,
+                    price_per_credit=450000,
+                    description="Đơn giá chuẩn kỳ 2026.2",
+                )
+            )
         db.flush()
 
-        sem = db.scalars(select(Semester).where(Semester.semester_code == "2026.1")).first()
         subj = db.scalars(select(Subject).where(Subject.subject_code == "IT3180")).first()
         room = db.scalars(select(Room).where(Room.room_code == "D9-301")).first()
-        if sem and subj and room and lecturer:
+        if subj and room and lecturer:
             if not db.scalars(
                 select(CourseSection).where(CourseSection.section_code == "150001")
             ).first():
@@ -83,7 +83,6 @@ def main() -> None:
                     CourseSection(
                         section_code="150001",
                         subject_id=subj.id,
-                        semester_id=sem.id,
                         lecturer_id=lecturer.id,
                         room_id=room.id,
                         day_of_week=2,
@@ -91,6 +90,7 @@ def main() -> None:
                         end_period=3,
                         start_week=1,
                         end_week=20,
+                        week_type=WeekType.ALL,
                         max_capacity=50,
                         current_enrollment=0,
                     )
@@ -105,7 +105,7 @@ def main() -> None:
         ):
             raise RuntimeError("Seed không tạo được lớp học phần 150001")
         db.commit()
-    print("Đã nạp dữ liệu mẫu: admin / admin, gv001 / 123456, sv20210001 / 123456")
+    print("Đã nạp dữ liệu mẫu kỳ 2026.2: admin / admin, gv001 / 123456, sv20210001 / 123456")
 
 
 if __name__ == "__main__":

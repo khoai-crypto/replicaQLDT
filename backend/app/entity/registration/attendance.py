@@ -74,7 +74,7 @@ class GradeComponent(Base):
             "weight_percentage > 0 AND weight_percentage <= 100",
             name="weight_percentage_range",
         ),
-        CheckConstraint("max_score > 0", name="max_score_positive"),
+        CheckConstraint("max_score > 0 AND max_score <= 100", name="max_score_positive"),
         UniqueConstraint("section_id", "name", name="uq_grade_components_section_name"),
         UniqueConstraint("section_id", "sort_order", name="uq_grade_components_section_order"),
         Index("ix_grade_components_section", "section_id"),

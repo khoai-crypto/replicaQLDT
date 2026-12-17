@@ -685,7 +685,7 @@ Trình bày các quyết định đã áp dụng trong sản phẩm hoàn thiệ
 - 3 vai trò: `ADMIN`, `LECTURER`, `STUDENT`.
 - 10 use case UC001–UC010 + phân hệ học phí/biên lai.
 - Dữ liệu seed: 1019 tài khoản, 1000 sinh viên, 18 giảng viên, 100 môn, 400 lớp, 30 phòng, 1 học kỳ.
-- Học phí mẫu: 450.000 ₫/TCHP (chung), 500.000 ₫/TCHP (K66 CNTT).
+- Học phí mẫu: 450.000 ₫/TCHP (chung), 500.000 ₫/TCHP (K66 Công nghệ dữ liệu).
 - Bộ test: 84 pytest; 96 ca UAT API; 16 ca UAT giao diện.
 - K6: profile smoke/load/stress/soak; p95 mục tiêu < 2000 ms.
 

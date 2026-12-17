@@ -1,6 +1,6 @@
 /**
- * TypeScript API definitions generated from contracts/openapi.yaml
- * Hệ thống Quản lý & Đăng ký Học phần (QLDT) - Nhóm 20
+ * TypeScript API definitions synchronized with contracts/openapi.yaml
+ * Hệ thống Quản lý và Đăng ký Lớp (QLDT) - Nhóm 20 (Học kỳ mặc định 2026.2)
  */
 
 // ==========================================
@@ -9,17 +9,23 @@
 
 export type UserRole = "ADMIN" | "LECTURER" | "STUDENT";
 export type AccountStatus = "ACTIVE" | "LOCKED";
+export type WeekType = "ALL" | "ODD" | "EVEN";
+
+export interface ConflictRange {
+  start: number;
+  end: number;
+}
 
 export interface FieldError {
   field: string;
   message: string;
   type?: "STUDENT" | "ROOM" | "LECTURER" | null;
-  sectionA?: string;
-  sectionB?: string;
-  studentCode?: string;
-  dayOfWeek?: number;
-  periods?: ConflictRange;
-  weeks?: ConflictRange;
+  sectionA?: string | null;
+  sectionB?: string | null;
+  studentCode?: string | null;
+  dayOfWeek?: number | null;
+  periods?: ConflictRange | null;
+  weeks?: ConflictRange | null;
 }
 
 export interface ErrorResponse {
@@ -29,16 +35,6 @@ export interface ErrorResponse {
   details: FieldError[];
   path: string;
   timestamp: string;
-}
-
-export interface ValidationError {
-  loc: (string | number)[];
-  msg: string;
-  type: string;
-}
-
-export interface HTTPValidationError {
-  detail?: ValidationError[];
 }
 
 export interface ItemList<T> {
@@ -87,12 +83,6 @@ export interface AuthResponse {
 // 3. Catalog - References & Lookups
 // ==========================================
 
-export interface SemesterRef {
-  id: number;
-  semesterCode: string;
-  name: string;
-}
-
 export interface SubjectRef {
   id: number;
   subjectCode: string;
@@ -113,24 +103,10 @@ export interface RoomRef {
   capacity: number;
 }
 
-export interface Semester {
-  id: number;
-  semesterCode: string;
-  name: string;
-  startDate: string; // YYYY-MM-DD
-  endDate: string; // YYYY-MM-DD
-  numWeeks: number;
-}
-
-export interface CurrentSemester extends Semester {
-  currentWeek: number | null;
-}
-
 export interface Lookups {
   subjects: SubjectRef[];
   lecturers: LecturerRef[];
   rooms: RoomRef[];
-  semesters: Semester[];
 }
 
 // ==========================================
@@ -167,24 +143,24 @@ export interface Section {
   id: number;
   sectionCode: string;
   subject: SubjectRef;
-  semester: SemesterRef;
   lecturer: LecturerRef;
   room: RoomRef;
-  dayOfWeek: number; // 2 = Thứ 2 .. 8 = Chủ nhật
-  startPeriod: number; // 1 .. 12
-  endPeriod: number; // 1 .. 12
-  startWeek: number;
-  endWeek: number;
+  dayOfWeek: number; // 2 = Thứ Hai .. 7 = Thứ Bảy
+  startPeriod: number; // 1 .. 10
+  endPeriod: number; // 1 .. 10
+  startWeek: number; // 1 .. 20
+  endWeek: number; // 1 .. 20
+  weekType: WeekType; // ALL | ODD | EVEN
   maxCapacity: number;
   currentEnrollment: number;
   remainingSeats: number;
   full: boolean;
-  registeredByMe?: boolean | null; // chỉ có giá trị khi vai trò là STUDENT
+  registeredByMe?: boolean | null;
 }
 
 export interface SectionCreateRequest {
+  sectionCode: string;
   subjectId: number;
-  semesterId: number;
   lecturerId: number;
   roomId: number;
   dayOfWeek: number;
@@ -192,13 +168,12 @@ export interface SectionCreateRequest {
   endPeriod: number;
   startWeek: number;
   endWeek: number;
+  weekType?: WeekType;
   maxCapacity: number;
-  sectionCode: string;
 }
 
 export interface SectionUpdateRequest {
   subjectId: number;
-  semesterId: number;
   lecturerId: number;
   roomId: number;
   dayOfWeek: number;
@@ -206,6 +181,7 @@ export interface SectionUpdateRequest {
   endPeriod: number;
   startWeek: number;
   endWeek: number;
+  weekType?: WeekType;
   maxCapacity: number;
 }
 
@@ -258,18 +234,46 @@ export interface TimetableItem {
   lecturerName: string;
   startWeek: number;
   endWeek: number;
+  weekType: WeekType;
 }
 
 export interface Timetable {
-  semesterId: number;
   week: number;
+  currentWeek: number | null;
+  numWeeks: number;
   weekStartDate: string; // YYYY-MM-DD
   weekEndDate: string; // YYYY-MM-DD
   items: TimetableItem[];
 }
 
+export interface ScheduleConflict {
+  type: "STUDENT" | "LECTURER" | "ROOM";
+  sectionA: string;
+  sectionB: string;
+  dayOfWeek: number;
+  periods: ConflictRange;
+  weeks: ConflictRange;
+  field?: string;
+  studentCode?: string;
+  message?: string;
+}
+
+export type Conflict = ScheduleConflict;
+
+export interface ScheduleSlot {
+  sectionCode?: string | null;
+  dayOfWeek: number;
+  startPeriod: number;
+  endPeriod: number;
+  startWeek?: number;
+  endWeek?: number;
+  weekType?: WeekType;
+  roomId?: number | null;
+  lecturerId?: number | null;
+}
+
 // ==========================================
-// 8. Attendance and gradebook
+// 8. Attendance and Gradebook (UC010)
 // ==========================================
 
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
@@ -343,45 +347,14 @@ export interface GradeUpdateRequest {
   items: GradeUpdateItem[];
 }
 
-export interface ConflictRange {
-  start: number;
-  end: number;
-}
-
-export interface ScheduleConflict {
-  type: "STUDENT" | "LECTURER" | "ROOM";
-  sectionA: string;
-  sectionB: string;
-  dayOfWeek: number;
-  periods: ConflictRange;
-  weeks: ConflictRange;
-  field?: string;
-  studentCode?: string;
-  message?: string;
-}
-
-export type Conflict = ScheduleConflict;
-
-export interface ScheduleSlot {
-  sectionCode?: string | null;
-  dayOfWeek: number;
-  startPeriod: number;
-  endPeriod: number;
-  startWeek?: number;
-  endWeek?: number;
-  roomId?: number | null;
-  lecturerId?: number | null;
-}
-
 // ==========================================
-// 9. Tuition and Receipts
+// 9. Tuition and Electronic Receipts
 // ==========================================
 
-export type InvoiceStatus = "UNPAID" | "PARTIALLY_PAID" | "PAID" | "CANCELLED";
+export type InvoiceStatus = "UNPAID" | "PAID" | "CANCELLED";
 
 export interface TuitionRate {
   id: number;
-  semesterId: number;
   cohort: string | null;
   major: string | null;
   effectiveFrom: string;
@@ -391,8 +364,11 @@ export interface TuitionRate {
   createdAt: string;
 }
 
+export interface TuitionRateOptions {
+  majors: string[];
+}
+
 export interface TuitionRateCreateRequest {
-  semesterId: number;
   cohort?: string | null;
   major?: string | null;
   effectiveFrom?: string | null;
@@ -401,7 +377,7 @@ export interface TuitionRateCreateRequest {
   description?: string | null;
 }
 
-export type TuitionRateUpdateRequest = Omit<TuitionRateCreateRequest, "semesterId">;
+export type TuitionRateUpdateRequest = TuitionRateCreateRequest;
 
 export interface TuitionInvoiceItem {
   id: number;
@@ -414,13 +390,18 @@ export interface TuitionInvoiceItem {
   amount: number;
 }
 
-export interface TuitionPayment {
+export interface Receipt {
   id: number;
+  receiptNo: string;
+  invoiceId: number;
+  studentId: number;
+  studentCode: string | null;
+  studentName: string | null;
   amount: number;
-  idempotencyKey: string;
+  amountInWords: string | null;
   paymentMethod: string;
-  paidAt: string;
-  receiptNo: string | null;
+  issuedAt: string;
+  receiptData: Record<string, unknown>;
 }
 
 export interface TuitionInvoice {
@@ -430,8 +411,6 @@ export interface TuitionInvoice {
   studentName?: string | null;
   cohort?: string | null;
   major?: string | null;
-  semesterId: number;
-  semesterCode?: string | null;
   totalTuition: number;
   amountDue: number;
   amountPaid: number;
@@ -439,7 +418,7 @@ export interface TuitionInvoice {
   status: InvoiceStatus;
   isStale: boolean;
   items?: TuitionInvoiceItem[];
-  payments?: TuitionPayment[];
+  receipts?: Receipt[];
   createdAt: string;
   updatedAt: string;
 }
@@ -448,22 +427,7 @@ export interface PaymentCreateRequest {
   idempotencyKey: string;
 }
 
-export interface Receipt {
-  id: number;
-  receiptNo: string;
-  paymentId: number;
-  studentId: number;
-  studentCode: string | null;
-  studentName: string | null;
-  invoiceId: number;
-  amount: number;
-  amountInWords: string | null;
-  issuedAt: string;
-  receiptData: Record<string, unknown>;
-}
-
 export interface InvoiceGenerateRequest {
-  semesterId: number;
   studentId?: number | null;
 }
 
@@ -474,13 +438,10 @@ export interface InvoiceGenerateResult {
 }
 
 export interface TuitionSummary {
-  semesterId: number;
-  semesterCode: string | null;
   totalInvoices: number;
   totalAmountDue: number;
   totalAmountPaid: number;
   totalBalance: number;
   paidCount: number;
-  partiallyPaidCount: number;
   unpaidCount: number;
 }

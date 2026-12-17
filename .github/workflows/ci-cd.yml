@@ -1,5 +1,5 @@
 # ============================================================================
-# CI/CD – Hệ thống Quản lý & Đăng ký Học phần
+# CI/CD – Hệ thống Quản lý và Đăng ký Lớp
 #
 #   PR / push  ->  backend & frontend  ->  integration (compose + smoke test)
 #   push main hoặc tag v*  ->  publish (đẩy image lên GHCR)  ->  deploy (tùy chọn, SSH)

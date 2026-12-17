@@ -12,26 +12,22 @@ from app.dto.catalog.catalog import (
 from app.dto.common import Page
 from app.security.dependencies import AdminOrLecturer, AdminOrStudent, AdminUser
 from app.service.catalog.section_service import SectionService
-from app.service.catalog.semester_service import SemesterService
 
 router = APIRouter(prefix="/sections", tags=["catalog"])
 
 
-@router.get("", response_model=Page[Section], summary="Danh sách lớp học phần")
+@router.get("", response_model=Page[Section], summary="Danh sách lớp học phần (kỳ 2026.2)")
 def list_sections(
     user: AdminOrStudent,
     db: DbSession,
     paging: Pagination,
-    semester_id: int | None = Query(None, alias="semesterId"),
     subject_id: int | None = Query(None, alias="subjectId"),
     keyword: str | None = None,
     unit_keyword: str | None = Query(None, alias="unitKeyword"),
     lecturer_keyword: str | None = Query(None, alias="lecturerKeyword"),
 ):
-    if semester_id is None:
-        semester_id = SemesterService(db).get_current().id
     return SectionService(db).list(
-        user, semester_id, subject_id, keyword, unit_keyword, lecturer_keyword, paging
+        user, subject_id, keyword, unit_keyword, lecturer_keyword, paging
     )
 
 
@@ -62,7 +58,7 @@ def update_section(section_id: int, body: SectionUpdateRequest, _admin: AdminUse
     "/{section_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    summary="Xóa lớp học phần",
+    summary="Xóa lớp học phần (xóa cascade dữ liệu con và tính lại học phí)",
 )
 def delete_section(section_id: int, _admin: AdminUser, db: DbSession):
     SectionService(db).delete(section_id)

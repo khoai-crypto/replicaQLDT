@@ -3,7 +3,9 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from app.core.config import settings
 from app.dto.common import CamelModel
+from app.entity.catalog.course_section import WeekType, active_weeks_of
 
 
 class TimetableItem(CamelModel):
@@ -12,30 +14,33 @@ class TimetableItem(CamelModel):
     subject_code: str
     subject_name: str
     day_of_week: int
-    date: dt.date  # ngày học cụ thể trong tuần được chọn
+    date: dt.date
     start_period: int
     end_period: int
     room_code: str
     lecturer_name: str
     start_week: int
     end_week: int
+    week_type: WeekType = WeekType.ALL
 
 
 class Timetable(CamelModel):
-    semester_id: int
     week: int
-    week_start_date: dt.date  # Thứ hai
-    week_end_date: dt.date  # Chủ nhật
-    items: list[TimetableItem]  # sắp theo dayOfWeek rồi startPeriod
+    current_week: int | None
+    num_weeks: int
+    week_start_date: dt.date
+    week_end_date: dt.date
+    items: list[TimetableItem]
 
 
 class ScheduleSlot(CamelModel):
     section_code: str | None = None
-    day_of_week: int = Field(..., ge=2, le=8)
-    start_period: int = Field(..., ge=1, le=12)
-    end_period: int = Field(..., ge=1, le=12)
-    start_week: int = Field(default=1, ge=1)
-    end_week: int = Field(default=1, ge=1)
+    day_of_week: int = Field(..., ge=2, le=7)
+    start_period: int = Field(..., ge=1, le=10)
+    end_period: int = Field(..., ge=1, le=10)
+    start_week: int = Field(default=1, ge=1, le=settings.semester_num_weeks)
+    end_week: int = Field(default=settings.semester_num_weeks, ge=1, le=settings.semester_num_weeks)
+    week_type: WeekType = WeekType.ALL
     room_id: int | None = None
     lecturer_id: int | None = None
 
@@ -45,6 +50,8 @@ class ScheduleSlot(CamelModel):
             raise ValueError("Tiết kết thúc phải lớn hơn hoặc bằng tiết bắt đầu")
         if self.end_week < self.start_week:
             raise ValueError("Tuần kết thúc phải lớn hơn hoặc bằng tuần bắt đầu")
+        if not active_weeks_of(self.start_week, self.end_week, self.week_type):
+            raise ValueError("Khoảng tuần học không chứa buổi học nào khớp với kiểu tuần")
         return self
 
 

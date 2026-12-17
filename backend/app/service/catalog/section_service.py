@@ -1,6 +1,9 @@
+from datetime import date, timedelta
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError, field_error
 from app.core.timeutil import to_vn
@@ -15,21 +18,27 @@ from app.dto.catalog.catalog import (
     SectionUpdateRequest,
     SubjectRef,
 )
-from app.dto.catalog.catalog import (
-    Semester as SemesterDto,
-)
 from app.dto.common import Page, PageParams
 from app.entity.auth.student import Student
 from app.entity.auth.user import Role, User
-from app.entity.catalog.course_section import CourseSection
+from app.entity.catalog.course_section import CourseSection, WeekType, active_weeks_of
 from app.entity.registration.registration import Registration
 from app.repository.auth.user_repository import LecturerRepository, StudentRepository
 from app.repository.catalog.lookup_repository import LookupRepository
 from app.repository.catalog.section_repository import SectionRepository
-from app.repository.catalog.semester_repository import SemesterRepository
 from app.repository.catalog.subject_repository import SubjectRepository
 from app.repository.registration.academic_records_repository import AcademicRecordsRepository
 from app.repository.registration.registration_repository import RegistrationRepository
+
+
+def _compute_scheduled_dates(
+    day_of_week: int, start_week: int, end_week: int, week_type: WeekType
+) -> set[date]:
+    first_date = settings.semester_start_date + timedelta(days=day_of_week - 2)
+    return {
+        first_date + timedelta(weeks=w - 1)
+        for w in active_weeks_of(start_week, end_week, week_type)
+    }
 
 
 class SectionService:
@@ -42,14 +51,12 @@ class SectionService:
         self.academic_records = AcademicRecordsRepository(db)
         self.lookups = LookupRepository(db)
         self.subjects = SubjectRepository(db)
-        self.semesters = SemesterRepository(db)
         self.lecturers = LecturerRepository(db)
         self.students = StudentRepository(db)
 
     def list(
         self,
         user: User,
-        semester_id: int,
         subject_id: int | None,
         keyword: str | None,
         unit_keyword: str | None,
@@ -57,7 +64,6 @@ class SectionService:
         paging: PageParams,
     ) -> Page[Section]:
         items, total = self.sections.search(
-            semester_id=semester_id,
             subject_id=subject_id,
             keyword=keyword,
             unit_keyword=unit_keyword,
@@ -71,9 +77,7 @@ class SectionService:
         if user.role == Role.STUDENT:
             student = self.students.get_by_user_id(user.id)
             if student:
-                registered_ids = self.registrations.registered_section_ids_for_student(
-                    student.id, semester_id
-                )
+                registered_ids = self.registrations.registered_section_ids_for_student(student.id)
 
         dtos: list[Section] = []
         for s in items:
@@ -99,20 +103,13 @@ class SectionService:
             for lec in self.lookups.list_lecturers()
         ]
         rooms = [RoomRef.model_validate(r) for r in self.lookups.list_rooms()]
-        semesters = [SemesterDto.model_validate(s) for s in self.semesters.list_all()]
-        return Lookups(subjects=subjects, lecturers=lecturers, rooms=rooms, semesters=semesters)
+        return Lookups(subjects=subjects, lecturers=lecturers, rooms=rooms)
 
     def create(self, request: SectionCreateRequest) -> Section:
         subject = self.subjects.get_by_id(request.subject_id)
         if subject is None:
             raise AppError(
                 ErrorCode.NOT_FOUND, details=[field_error("subjectId", "Môn học không tồn tại")]
-            )
-
-        semester = self.semesters.get_by_id(request.semester_id)
-        if semester is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, details=[field_error("semesterId", "Học kỳ không tồn tại")]
             )
 
         lecturer = self.lecturers.get_by_id(request.lecturer_id)
@@ -133,13 +130,13 @@ class SectionService:
                 details=[field_error("sectionCode", "Mã lớp học phần đã tồn tại")],
             )
 
-        if request.end_week > semester.num_weeks:
+        if request.end_week > settings.semester_num_weeks:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
                 details=[
                     field_error(
                         "endWeek",
-                        f"Tuần kết thúc không được vượt quá số tuần của học kỳ ({semester.num_weeks})",
+                        f"Tuần kết thúc không được vượt quá số tuần của học kỳ ({settings.semester_num_weeks})",
                     )
                 ],
             )
@@ -163,7 +160,6 @@ class SectionService:
         )
 
         conflicts = self.sections.find_room_or_lecturer_conflict_details(
-            semester_id=request.semester_id,
             room_id=request.room_id,
             lecturer_id=request.lecturer_id,
             day_of_week=request.day_of_week,
@@ -171,6 +167,7 @@ class SectionService:
             end_period=request.end_period,
             start_week=request.start_week,
             end_week=request.end_week,
+            week_type=request.week_type,
             target_section_code=request.section_code,
         )
         if conflicts:
@@ -186,7 +183,6 @@ class SectionService:
         entity = CourseSection(
             section_code=request.section_code,
             subject_id=request.subject_id,
-            semester_id=request.semester_id,
             lecturer_id=request.lecturer_id,
             room_id=request.room_id,
             day_of_week=request.day_of_week,
@@ -194,6 +190,7 @@ class SectionService:
             end_period=request.end_period,
             start_week=request.start_week,
             end_week=request.end_week,
+            week_type=request.week_type,
             max_capacity=request.max_capacity,
             current_enrollment=0,
         )
@@ -203,15 +200,10 @@ class SectionService:
         return Section.model_validate(loaded)
 
     def update(self, section_id: int, request: SectionUpdateRequest) -> Section:
+        self.sections.get_by_id_for_update(section_id)
         entity = self.sections.get_by_id(section_id)
         if entity is None:
             raise AppError(ErrorCode.NOT_FOUND)
-
-        semester = self.semesters.get_by_id(request.semester_id)
-        if semester is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, details=[field_error("semesterId", "Học kỳ không tồn tại")]
-            )
 
         subject = self.subjects.get_by_id(request.subject_id)
         if subject is None:
@@ -231,13 +223,13 @@ class SectionService:
                 ErrorCode.NOT_FOUND, details=[field_error("roomId", "Phòng học không tồn tại")]
             )
 
-        if request.end_week > semester.num_weeks:
+        if request.end_week > settings.semester_num_weeks:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
                 details=[
                     field_error(
                         "endWeek",
-                        f"Tuần kết thúc không được vượt quá số tuần của học kỳ ({semester.num_weeks})",
+                        f"Tuần kết thúc không được vượt quá số tuần của học kỳ ({settings.semester_num_weeks})",
                     )
                 ],
             )
@@ -264,12 +256,11 @@ class SectionService:
                 ],
             )
 
-        if entity.current_enrollment > 0:
-            if request.subject_id != entity.subject_id or request.semester_id != entity.semester_id:
-                raise AppError(
-                    ErrorCode.SECTION_HAS_REGISTRATIONS,
-                    message="Lớp học phần đã có sinh viên đăng ký, không thể đổi môn học hoặc học kỳ",
-                )
+        if entity.current_enrollment > 0 and request.subject_id != entity.subject_id:
+            raise AppError(
+                ErrorCode.SECTION_HAS_REGISTRATIONS,
+                message="Lớp học phần đã có sinh viên đăng ký, không thể đổi môn học",
+            )
 
         self.db.execute(
             select(lecturer.__class__).where(lecturer.__class__.id == lecturer.id).with_for_update()
@@ -279,7 +270,6 @@ class SectionService:
         )
 
         conflicts = self.sections.find_room_or_lecturer_conflict_details(
-            semester_id=request.semester_id,
             room_id=request.room_id,
             lecturer_id=request.lecturer_id,
             day_of_week=request.day_of_week,
@@ -287,6 +277,7 @@ class SectionService:
             end_period=request.end_period,
             start_week=request.start_week,
             end_week=request.end_week,
+            week_type=request.week_type,
             target_section_code=entity.section_code,
             exclude_section_id=section_id,
         )
@@ -306,7 +297,20 @@ class SectionService:
             or request.end_period != entity.end_period
             or request.start_week != entity.start_week
             or request.end_week != entity.end_week
+            or request.week_type != entity.week_type
         )
+        if schedule_changed:
+            existing_att_dates = self.academic_records.list_attendance_dates(section_id)
+            if existing_att_dates:
+                new_dates = _compute_scheduled_dates(
+                    request.day_of_week, request.start_week, request.end_week, request.week_type
+                )
+                if not existing_att_dates.issubset(new_dates):
+                    raise AppError(
+                        ErrorCode.SECTION_HAS_ACADEMIC_RECORDS,
+                        message="Không thể đổi lịch làm mất các buổi học đã được điểm danh",
+                    )
+
         if schedule_changed and self.sections.count_registrations(section_id) > 0:
             from app.service.timetable.conflict_engine import find_conflicts
 
@@ -318,7 +322,6 @@ class SectionService:
                     Registration.student_id.in_(
                         select(Registration.student_id).where(Registration.section_id == entity.id)
                     ),
-                    CourseSection.semester_id == request.semester_id,
                     CourseSection.id != entity.id,
                     CourseSection.day_of_week == request.day_of_week,
                 )
@@ -332,6 +335,7 @@ class SectionService:
                     "endPeriod": request.end_period,
                     "startWeek": request.start_week,
                     "endWeek": request.end_week,
+                    "weekType": request.week_type.value,
                 }
                 student_conflict_details = []
                 for student_code, other_section in other_rows:
@@ -353,10 +357,7 @@ class SectionService:
                 if student_conflict_details:
                     raise AppError(ErrorCode.SCHEDULE_CONFLICT, details=student_conflict_details)
 
-        # Gán cả quan hệ (không chỉ FK id) để object trả về không bị cũ
-        # (stale) khi session không tự expire/refresh sau khi đổi FK.
         entity.subject = subject
-        entity.semester = semester
         entity.lecturer = lecturer
         entity.room = room
         entity.day_of_week = request.day_of_week
@@ -364,25 +365,47 @@ class SectionService:
         entity.end_period = request.end_period
         entity.start_week = request.start_week
         entity.end_week = request.end_week
+        entity.week_type = request.week_type
         entity.max_capacity = request.max_capacity
 
         self.db.commit()
-        # Ép nạp lại từ DB trước khi serialize để chắc chắn dữ liệu mới.
         self.db.expire(entity)
         loaded = self.sections.get_by_id(entity.id)
         return Section.model_validate(loaded)
 
     def delete(self, section_id: int) -> None:
-        entity = self.sections.get_by_id(section_id)
+        """Admin được quyền xóa bất kỳ lớp nào đã mở: tự động xóa cascade điểm, cột điểm,
+        điểm danh, đăng ký của lớp và đồng bộ lại hóa đơn học phí cho sinh viên bị ảnh hưởng."""
+        entity = self.sections.get_by_id_for_update(section_id)
         if entity is None:
             raise AppError(ErrorCode.NOT_FOUND)
 
-        if self.sections.count_registrations(section_id) > 0:
-            raise AppError(ErrorCode.SECTION_HAS_REGISTRATIONS)
-        if self.academic_records.section_has_academic_records(section_id):
-            raise AppError(ErrorCode.SECTION_HAS_ACADEMIC_RECORDS)
+        from app.repository.tuition.tuition_repository import TuitionRepository
+        from app.service.tuition.tuition_service import TuitionService
 
+        affected_student_ids = self.sections.list_registered_student_ids(section_id)
+        tuition_repo = TuitionRepository(self.db)
+        locked_students = tuition_repo.lock_students_by_ids(affected_student_ids)
+
+        self.academic_records.delete_all_section_records(section_id)
+        self.sections.delete_registrations_of_section(section_id)
         self.sections.delete(entity)
+
+        if locked_students:
+            rates = tuition_repo.list_rates()
+            tuition_svc = TuitionService(self.db)
+            subj_map = tuition_repo.get_registered_students_and_subjects()
+            for student in locked_students:
+                inv = tuition_repo.get_invoice_by_student_for_update(student.id)
+                if inv is not None:
+                    if inv.amount_paid == 0:
+                        if rates or not subj_map.get(student.id):
+                            tuition_svc.generate_single_invoice(
+                                student, rates, subj_map.get(student.id, [])
+                            )
+                    else:
+                        inv.is_stale = True
+
         self.db.commit()
 
     def list_students(self, user: User, section_id: int) -> SectionStudentList:

@@ -1,11 +1,10 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import CheckConstraint, Date, DateTime, Index, String, func
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.timeutil import now_vn_naive
 from app.entity.base import Base, BigInt
-from app.entity.catalog.semester import Semester
 
 
 class TuitionRate(Base):
@@ -16,10 +15,8 @@ class TuitionRate(Base):
             "effective_to IS NULL OR effective_to >= effective_from",
             name="effective_range_valid",
         ),
-        Index("idx_tuition_rates_lookup", "semester_id", "cohort", "major"),
         Index(
-            "idx_tuition_rates_effective_lookup",
-            "semester_id",
+            "ix_tuition_rates_effective_lookup",
             "cohort",
             "major",
             "effective_from",
@@ -28,9 +25,6 @@ class TuitionRate(Base):
     )
 
     id: Mapped[int] = mapped_column("rate_id", BigInt, primary_key=True, autoincrement=True)
-    semester_id: Mapped[int] = mapped_column(
-        BigInt, ForeignKey("SEMESTERS.semester_id", ondelete="RESTRICT"), nullable=False
-    )
     cohort: Mapped[str | None] = mapped_column(String(10), nullable=True)
     major: Mapped[str | None] = mapped_column(String(100), nullable=True)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -40,5 +34,3 @@ class TuitionRate(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=now_vn_naive, server_default=func.now(), nullable=False
     )
-
-    semester: Mapped[Semester] = relationship()

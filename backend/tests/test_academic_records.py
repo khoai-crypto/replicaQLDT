@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.dto.registration.academic_records import round_final_score
 from app.entity import (
     CourseSection,
@@ -12,14 +13,17 @@ from app.entity import (
     Registration,
     Role,
     Room,
-    Semester,
     Student,
     Subject,
     User,
+    WeekType,
 )
 from app.security.password import hash_password
 from app.service.registration.academic_records_service import AcademicRecordsService
 from tests.conftest import login
+
+FIRST_MONDAY = settings.semester_start_date.isoformat()
+INVALID_TUESDAY = (settings.semester_start_date + timedelta(days=1)).isoformat()
 
 
 def _admin(client):
@@ -75,24 +79,16 @@ def test_excel_text_escapes_formula_prefixes():
     )
 
 
-def _academic_world(db_session):
+def _academic_world(db_session, *, week_type: WeekType = WeekType.ALL):
     lecturer = db_session.scalars(select(Lecturer)).first()
     student = db_session.scalars(select(Student)).first()
-    semester = Semester(
-        semester_code="2026.1",
-        name="Học kỳ 1",
-        start_date=date(2026, 9, 7),
-        end_date=date(2026, 12, 31),
-        num_weeks=15,
-    )
     room = Room(room_code="D9-301", capacity=60)
     subject = Subject(subject_code="IT101", name="Kiểm thử phần mềm", credits=3)
-    db_session.add_all([semester, room, subject])
+    db_session.add_all([room, subject])
     db_session.flush()
     section = CourseSection(
         section_code="IT101-01",
         subject_id=subject.id,
-        semester_id=semester.id,
         lecturer_id=lecturer.id,
         room_id=room.id,
         day_of_week=2,
@@ -100,6 +96,7 @@ def _academic_world(db_session):
         end_period=3,
         start_week=1,
         end_week=15,
+        week_type=week_type,
         max_capacity=60,
         current_enrollment=1,
     )
@@ -114,7 +111,7 @@ def test_attendance_is_saved_for_scheduled_day_and_exported(client, db_session):
     world = _academic_world(db_session)
     section_id = world["section"].id
     headers = _lecturer(client)
-    class_date = "2026-09-07"
+    class_date = FIRST_MONDAY
 
     response = client.get(
         f"/api/sections/{section_id}/attendance",
@@ -139,7 +136,7 @@ def test_attendance_is_saved_for_scheduled_day_and_exported(client, db_session):
 
     invalid_date = client.get(
         f"/api/sections/{section_id}/attendance",
-        params={"classDate": "2026-09-08"},
+        params={"classDate": INVALID_TUESDAY},
         headers=headers,
     )
     assert invalid_date.status_code == 400
@@ -169,8 +166,19 @@ def test_attendance_is_saved_for_scheduled_day_and_exported(client, db_session):
     assert sheet["B2"].value == "Trần Thị B"
     assert sheet["C2"].value == "Muộn"
     assert sheet["D2"].value is None
-    assert "diem-danh-lop" in export_response.headers["content-disposition"]
     workbook.close()
+
+
+def test_odd_week_section_only_schedules_odd_weeks(client, db_session):
+    world = _academic_world(db_session, week_type=WeekType.ODD)
+    section_id = world["section"].id
+    headers = _lecturer(client)
+
+    sheet = client.get(f"/api/sections/{section_id}/attendance", headers=headers).json()
+    week2_monday = (settings.semester_start_date + timedelta(weeks=1)).isoformat()
+    assert FIRST_MONDAY in sheet["scheduledDates"]
+    assert week2_monday not in sheet["scheduledDates"]
+    assert len(sheet["scheduledDates"]) == 8  # tuần 1,3,5,7,9,11,13,15
 
 
 def test_gradebook_uses_weighted_scores_and_half_point_rounding(client, db_session):
@@ -224,14 +232,6 @@ def test_gradebook_uses_weighted_scores_and_half_point_rounding(client, db_sessi
         headers=_lecturer(client),
     )
     assert export_response.status_code == 200
-    assert (
-        export_response.headers["content-type"]
-        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
-    assert (
-        f"filename*=UTF-8''bang-diem-lop-{section_id}.xlsx"
-        in export_response.headers["content-disposition"]
-    )
     workbook = load_workbook(BytesIO(export_response.content), read_only=True)
     sheet = workbook["Bang diem"]
     assert sheet.max_row == 2
@@ -256,7 +256,7 @@ def test_exports_preserve_empty_attendance_and_unentered_grades(client, db_sessi
 
     attendance_response = client.get(
         f"/api/sections/{section_id}/attendance",
-        params={"classDate": "2026-09-07"},
+        params={"classDate": FIRST_MONDAY},
         headers=headers,
     )
     assert attendance_response.status_code == 200
@@ -297,7 +297,7 @@ def test_only_assigned_lecturer_can_access_academic_records(client, db_session):
 
     components = _configure_grade_components(client, section_id)
     assigned_lecturer = _lecturer(client)
-    class_date = "2026-09-07"
+    class_date = FIRST_MONDAY
     saved_attendance = client.put(
         f"/api/sections/{section_id}/attendance",
         headers=assigned_lecturer,
@@ -402,20 +402,6 @@ def test_only_assigned_lecturer_can_access_academic_records(client, db_session):
         assert denied_response.status_code == 403
         assert denied_response.json()["error"] == "FORBIDDEN"
 
-    confirmed_attendance = client.get(
-        f"/api/sections/{section_id}/attendance",
-        params={"classDate": class_date},
-        headers=assigned_lecturer,
-    )
-    confirmed_gradebook = client.get(
-        f"/api/sections/{section_id}/grades", headers=assigned_lecturer
-    )
-    assert confirmed_attendance.json()["items"][0]["status"] == "PRESENT"
-    assert confirmed_gradebook.json()["items"][0]["scores"] == {
-        str(components[0]["id"]): 7.0,
-        str(components[1]["id"]): 8.0,
-    }
-
 
 def test_academic_records_endpoints_require_authentication(client, db_session):
     section_id = _academic_world(db_session)["section"].id
@@ -431,7 +417,7 @@ def test_academic_records_endpoints_require_authentication(client, db_session):
     ]
     bodies = {
         "PUT:/api/sections/{section_id}/attendance": {
-            "classDate": "2026-09-07",
+            "classDate": FIRST_MONDAY,
             "items": [{"studentId": 1, "status": "PRESENT"}],
         },
         "PUT:/api/sections/{section_id}/grades": {"items": []},

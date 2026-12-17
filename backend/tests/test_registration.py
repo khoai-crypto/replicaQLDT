@@ -12,9 +12,8 @@ from app.dto.registration.registration import RegisterRequest
 from app.entity.auth.lecturer import Lecturer
 from app.entity.auth.student import Student
 from app.entity.auth.user import User
-from app.entity.catalog.course_section import CourseSection
+from app.entity.catalog.course_section import CourseSection, WeekType
 from app.entity.catalog.room import Room
-from app.entity.catalog.semester import Semester
 from app.entity.catalog.subject import Subject
 from app.entity.registration.attendance import (
     AttendanceRecord,
@@ -29,15 +28,8 @@ from app.service.registration.registration_service import RegistrationService
 @pytest.fixture()
 def registration_world(db_session):
     lecturer = db_session.scalars(select(Lecturer)).first()
-    semester = Semester(
-        semester_code="2026.1",
-        name="Học kỳ 1",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 6, 1),
-        num_weeks=15,
-    )
     room = Room(room_code="D9-301", capacity=100)
-    db_session.add_all([semester, room])
+    db_session.add(room)
     db_session.flush()
 
     def add_section(
@@ -48,6 +40,7 @@ def registration_world(db_session):
         day: int = 2,
         start_period: int = 1,
         max_capacity: int = 30,
+        week_type: WeekType = WeekType.ALL,
     ) -> CourseSection:
         subject = Subject(
             subject_code=subject_code,
@@ -59,14 +52,14 @@ def registration_world(db_session):
         section = CourseSection(
             section_code=section_code,
             subject_id=subject.id,
-            semester_id=semester.id,
             lecturer_id=lecturer.id,
             room_id=room.id,
             day_of_week=day,
             start_period=start_period,
             end_period=start_period + 1,
             start_week=1,
-            end_week=15,
+            end_week=20,
+            week_type=week_type,
             max_capacity=max_capacity,
             current_enrollment=0,
         )
@@ -76,7 +69,6 @@ def registration_world(db_session):
 
     db_session.commit()
     return {
-        "semester": semester,
         "add_section": add_section,
         "student": db_session.scalars(select(User).where(User.username == "sv1")).first(),
     }
@@ -103,6 +95,16 @@ def test_register_success_increments_enrollment(db_session, registration_world):
     assert registration.section.id == section.id
     assert registration.section.registered_by_me is True
     assert section.current_enrollment == 1
+
+
+def test_register_allows_odd_and_even_weeks_on_same_day_and_period(db_session, registration_world):
+    odd_sec = registration_world["add_section"]("SEC-ODD", "SUB-ODD", 3, week_type=WeekType.ODD)
+    even_sec = registration_world["add_section"]("SEC-EVEN", "SUB-EVEN", 3, week_type=WeekType.EVEN)
+
+    _register(db_session, registration_world["student"], odd_sec)
+    reg_even = _register(db_session, registration_world["student"], even_sec)
+
+    assert reg_even.section.week_type == WeekType.EVEN
 
 
 def test_register_missing_section_returns_not_found(db_session, registration_world):
@@ -139,7 +141,7 @@ def test_register_rejects_schedule_conflict_with_section_code_details(
     db_session, registration_world
 ):
     first = registration_world["add_section"]("SEC-1", "SUB-1", 6)
-    conflicting = registration_world["add_section"]("SEC-2", "SUB-2", 6)
+    conflicting = registration_world["add_section"]("SEC-2", "SUB-2", 6, week_type=WeekType.ODD)
     _register(db_session, registration_world["student"], first)
 
     with pytest.raises(AppError) as error:
@@ -244,7 +246,7 @@ def test_cancel_cleans_up_uncommitted_attendance_and_grades(db_session, registra
     attendance = AttendanceRecord(
         section_id=section.id,
         student_id=student.id,
-        class_date=date(2026, 1, 5),
+        class_date=date(2026, 12, 14),
         status=AttendanceStatus.PRESENT,
         marked_by_user_id=student_user.id,
     )
@@ -309,20 +311,18 @@ def test_cancel_missing_registration_returns_not_found(db_session, registration_
     assert error.value.code == ErrorCode.NOT_FOUND
 
 
-def test_list_mine_filters_to_semester_and_returns_sections(db_session, registration_world):
+def test_list_mine_returns_registered_sections(db_session, registration_world):
     section = registration_world["add_section"]("SEC-1", "SUB-1", 6)
     _register(db_session, registration_world["student"], section)
 
-    result = RegistrationService(db_session).list_mine(
-        registration_world["student"], registration_world["semester"].id
-    )
+    result = RegistrationService(db_session).list_mine(registration_world["student"])
 
     assert len(result.items) == 1
     assert result.items[0].section.id == section.id
     assert result.items[0].section.registered_by_me is True
 
 
-def test_settings_credit_limit_defaults():
+def test_settings_credit_limit_and_semester_defaults():
     config = Settings(
         _env_file=None,
         mysql_password="local-only",
@@ -330,8 +330,11 @@ def test_settings_credit_limit_defaults():
         database_url="sqlite://",
     )
 
+    assert config.semester_code == "2026.2"
     assert config.min_credits_per_semester == 12
     assert config.max_credits_per_semester == 24
+    assert config.week_of_semester(date(2026, 9, 1)) is None
+    assert config.week_of_semester(config.semester_start_date) == 1
 
 
 def test_settings_reject_maximum_below_minimum():

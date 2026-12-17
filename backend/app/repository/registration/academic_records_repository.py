@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
 from app.entity.auth.student import Student
@@ -24,6 +24,29 @@ class AcademicRecordsRepository(BaseRepository):
             select(GradeComponent.id).where(GradeComponent.section_id == section_id).limit(1)
         )
         return attendance_exists is not None or component_exists is not None
+
+    def list_attendance_dates(self, section_id: int) -> set[date]:
+        stmt = (
+            select(AttendanceRecord.class_date)
+            .where(AttendanceRecord.section_id == section_id)
+            .distinct()
+        )
+        return set(self.db.scalars(stmt).all())
+
+    def delete_all_section_records(self, section_id: int) -> None:
+        """Xóa toàn bộ điểm thành phần, cấu hình cột điểm và điểm danh của lớp (khi Admin xóa lớp)."""
+        component_ids = list(
+            self.db.scalars(
+                select(GradeComponent.id).where(GradeComponent.section_id == section_id)
+            ).all()
+        )
+        if component_ids:
+            self.db.execute(
+                delete(StudentGrade).where(StudentGrade.component_id.in_(component_ids))
+            )
+            self.db.execute(delete(GradeComponent).where(GradeComponent.id.in_(component_ids)))
+        self.db.execute(delete(AttendanceRecord).where(AttendanceRecord.section_id == section_id))
+        self.db.flush()
 
     def list_roster(self, section_id: int) -> list[Registration]:
         statement = (

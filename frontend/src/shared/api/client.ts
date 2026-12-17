@@ -1,22 +1,14 @@
 import axios from "axios";
+import type { FieldError, UserInfo, UserRole } from "./api-types";
 
-export type UserRole = "ADMIN" | "LECTURER" | "STUDENT";
-
-export interface AuthUser {
-  userId: number | string;
-  username: string;
-  fullName: string;
-  email: string | null;
-  role: UserRole;
-  studentCode: string | null;
-  lecturerCode: string | null;
-}
+export type { UserRole };
+export type AuthUser = UserInfo;
 
 export interface ApiErrorBody {
   status: number;
   error: string;
   message: string;
-  details: Array<{ field?: string; message?: string }>;
+  details: FieldError[];
   path: string;
   timestamp: string;
 }
@@ -55,8 +47,18 @@ api.interceptors.response.use(
 );
 
 export function readApiError(error: unknown): ApiErrorBody | undefined {
-  if (!axios.isAxiosError<ApiErrorBody>(error)) return undefined;
-  return error.response?.data;
+  if (!axios.isAxiosError(error)) return undefined;
+  const raw = error.response?.data;
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const data = raw as Partial<ApiErrorBody>;
+  return {
+    status: typeof data.status === "number" ? data.status : (error.response?.status ?? 500),
+    error: typeof data.error === "string" ? data.error : "HTTP_ERROR",
+    message: typeof data.message === "string" ? data.message : "Yêu cầu chưa thành công.",
+    details: Array.isArray(data.details) ? data.details : [],
+    path: typeof data.path === "string" ? data.path : "",
+    timestamp: typeof data.timestamp === "string" ? data.timestamp : "",
+  };
 }
 
 export async function signIn(username: string, password: string): Promise<AuthUser> {

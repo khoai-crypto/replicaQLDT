@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import date
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError, field_error
 from app.core.timeutil import now_vn, to_vn
@@ -15,25 +17,21 @@ from app.dto.tuition.tuition import (
     ReceiptDto,
     TuitionInvoiceDto,
     TuitionInvoiceItemDto,
-    TuitionPaymentDto,
     TuitionRateCreateRequest,
+    TuitionRateOptionsResponse,
     TuitionRateResponse,
     TuitionRateUpdateRequest,
     TuitionSummaryDto,
 )
 from app.entity.auth.student import Student
 from app.entity.auth.user import Role, User
-from app.entity.catalog.semester import Semester
 from app.entity.catalog.subject import Subject
 from app.entity.tuition.receipt import Receipt
 from app.entity.tuition.tuition_invoice import InvoiceStatus, TuitionInvoice
 from app.entity.tuition.tuition_invoice_item import TuitionInvoiceItem
-from app.entity.tuition.tuition_payment import TuitionPayment
 from app.entity.tuition.tuition_rate import TuitionRate
 from app.repository.auth.user_repository import StudentRepository
-from app.repository.catalog.semester_repository import SemesterRepository
 from app.repository.tuition.tuition_repository import TuitionRepository
-from app.service.catalog.semester_service import SemesterService
 from app.service.tuition.tuition_calculator import (
     calculate_subject_tuition,
     resolve_tuition_rate,
@@ -46,24 +44,21 @@ class TuitionService:
         self.db = db
         self.repo = TuitionRepository(db)
         self.students = StudentRepository(db)
-        self.semesters = SemesterRepository(db)
 
     def _ensure_rate_range_available(
         self,
-        semester_id: int,
         cohort: str | None,
         major: str | None,
         effective_from: date,
         effective_to: date | None,
         exclude_rate_id: int | None = None,
     ) -> None:
-        self.repo.lock_semester(semester_id)
         if effective_to is not None and effective_to < effective_from:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
                 details=[field_error("effectiveTo", "Ngày kết thúc phải sau ngày bắt đầu")],
             )
-        for rate in self.repo.list_rates(semester_id):
+        for rate in self.repo.list_rates(for_update=True):
             if rate.id == exclude_rate_id or rate.cohort != cohort or rate.major != major:
                 continue
             overlaps = (rate.effective_to is None or effective_from <= rate.effective_to) and (
@@ -75,18 +70,20 @@ class TuitionService:
                     details=[
                         field_error(
                             "effectiveFrom",
-                            "Khoảng hiệu lực bị trùng với đơn giá cùng học kỳ, khóa và ngành",
+                            "Khoảng hiệu lực bị trùng với đơn giá cùng khóa và ngành",
                         )
                     ],
                 )
 
     # ==================== TUITION RATES ====================
-    def list_rates(self, semester_id: int | None = None) -> list[TuitionRateResponse]:
-        entities = self.repo.list_rates(semester_id)
+    def rate_options(self) -> TuitionRateOptionsResponse:
+        return TuitionRateOptionsResponse(majors=self.repo.list_student_majors())
+
+    def list_rates(self) -> list[TuitionRateResponse]:
+        entities = self.repo.list_rates()
         return [
             TuitionRateResponse(
                 id=r.id,
-                semester_id=r.semester_id,
                 cohort=r.cohort,
                 major=r.major,
                 effective_from=r.effective_from,
@@ -99,24 +96,17 @@ class TuitionService:
         ]
 
     def create_rate(self, request: TuitionRateCreateRequest) -> TuitionRateResponse:
-        semester = self.semesters.get_by_id(request.semester_id)
-        if semester is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, details=[field_error("semesterId", "Học kỳ không tồn tại")]
-            )
-
-        effective_from = request.effective_from or semester.start_date
-        effective_to = request.effective_to or semester.end_date
+        self._validate_rate_major(request.major)
+        effective_from = request.effective_from or settings.semester_start_date
+        effective_to = request.effective_to
         self._ensure_rate_range_available(
-            request.semester_id,
             request.cohort,
             request.major,
             effective_from,
             effective_to,
         )
-        self.repo.mark_invoices_stale(request.semester_id)
+        self.repo.mark_invoices_stale()
         entity = TuitionRate(
-            semester_id=request.semester_id,
             cohort=request.cohort,
             major=request.major,
             effective_from=effective_from,
@@ -128,7 +118,6 @@ class TuitionService:
         self.db.commit()
         return TuitionRateResponse(
             id=entity.id,
-            semester_id=entity.semester_id,
             cohort=entity.cohort,
             major=entity.major,
             effective_from=entity.effective_from,
@@ -139,10 +128,11 @@ class TuitionService:
         )
 
     def update_rate(self, rate_id: int, request: TuitionRateUpdateRequest) -> TuitionRateResponse:
-        entity = self.repo.get_rate_by_id(rate_id)
+        entity = self.repo.get_rate_by_id(rate_id, for_update=True)
         if entity is None:
             raise AppError(ErrorCode.NOT_FOUND)
 
+        self._validate_rate_major(request.major)
         effective_from = request.effective_from or entity.effective_from
         effective_to = (
             request.effective_to
@@ -150,14 +140,13 @@ class TuitionService:
             else entity.effective_to
         )
         self._ensure_rate_range_available(
-            entity.semester_id,
             request.cohort,
             request.major,
             effective_from,
             effective_to,
             exclude_rate_id=entity.id,
         )
-        self.repo.mark_invoices_stale(entity.semester_id)
+        self.repo.mark_invoices_stale()
         entity.cohort = request.cohort
         entity.major = request.major
         entity.effective_from = effective_from
@@ -167,7 +156,6 @@ class TuitionService:
         self.db.commit()
         return TuitionRateResponse(
             id=entity.id,
-            semester_id=entity.semester_id,
             cohort=entity.cohort,
             major=entity.major,
             effective_from=entity.effective_from,
@@ -178,35 +166,38 @@ class TuitionService:
         )
 
     def delete_rate(self, rate_id: int) -> None:
-        entity = self.repo.get_rate_by_id(rate_id)
+        entity = self.repo.get_rate_by_id(rate_id, for_update=True)
         if entity is None:
             raise AppError(ErrorCode.NOT_FOUND)
-        self.repo.mark_invoices_stale(entity.semester_id)
+        self.repo.mark_invoices_stale()
         self.repo.delete_rate(entity)
         self.db.commit()
+
+    def _validate_rate_major(self, major: str | None) -> None:
+        if major is not None and major not in self.repo.list_student_majors():
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                details=[field_error("major", "Chọn một ngành đang có trong hồ sơ sinh viên")],
+            )
 
     # ==================== INVOICE CALCULATION / GENERATION ====================
     def generate_single_invoice(
         self,
         student: Student,
-        semester: Semester,
         rates: list[TuitionRate],
         registered_subjects: list[Subject],
     ) -> TuitionInvoice | None:
-        """Tạo mới hoặc tính lại hóa đơn cho một sinh viên."""
-        existing = self.repo.get_invoice_by_student_semester_for_update(student.id, semester.id)
+        """Tạo mới hoặc tính lại hóa đơn cho một sinh viên trong học kỳ 2026.2."""
+        existing = self.repo.get_invoice_by_student_for_update(student.id)
         if existing and (existing.amount_paid > 0 or existing.status == InvoiceStatus.CANCELLED):
-            return None  # Không tính lại hóa đơn đã có giao dịch nộp tiền
+            return None
 
-        items_to_add, total_tuition = self._build_invoice_items(
-            student, semester, rates, registered_subjects
-        )
+        items_to_add, total_tuition = self._build_invoice_items(student, rates, registered_subjects)
         amount_due = total_tuition
 
         if existing is None:
             invoice = TuitionInvoice(
                 student_id=student.id,
-                semester_id=semester.id,
                 total_tuition=total_tuition,
                 amount_due=amount_due,
                 amount_paid=0,
@@ -228,17 +219,16 @@ class TuitionService:
     @staticmethod
     def _build_invoice_items(
         student: Student,
-        semester: Semester,
         rates: list[TuitionRate],
         registered_subjects: list[Subject],
     ) -> tuple[list[TuitionInvoiceItem], int]:
         rate = resolve_tuition_rate(
-            rates, student.cohort, student.major, effective_date=semester.start_date
+            rates, student.cohort, student.major, effective_date=settings.semester_start_date
         )
         if registered_subjects and rate is None:
             raise AppError(
                 ErrorCode.TUITION_RATE_NOT_FOUND,
-                message=f"Chưa có đơn giá học phí cho học kỳ {semester.semester_code}",
+                message=f"Chưa có đơn giá học phí cho học kỳ {settings.semester_code}",
             )
 
         items: list[TuitionInvoiceItem] = []
@@ -264,17 +254,11 @@ class TuitionService:
 
     def generate_invoices(self, request: InvoiceGenerateRequest) -> InvoiceGenerateResult:
         """Tạo/tính lại hóa đơn hàng loạt bằng truy vấn gom nhóm tránh N+1."""
-        semester = self.semesters.get_by_id(request.semester_id)
-        if semester is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, details=[field_error("semesterId", "Học kỳ không tồn tại")]
-            )
-
-        rates = self.repo.list_rates(request.semester_id)
+        rates = self.repo.list_rates()
         if not rates and not request.student_id:
             raise AppError(
                 ErrorCode.TUITION_RATE_NOT_FOUND,
-                message=f"Chưa có bảng đơn giá học phí cho học kỳ {semester.semester_code}",
+                message=f"Chưa có bảng đơn giá học phí cho học kỳ {settings.semester_code}",
             )
 
         students = self.repo.list_students_for_update(request.student_id)
@@ -282,13 +266,11 @@ class TuitionService:
             raise AppError(ErrorCode.NOT_FOUND)
         student_ids = [student.id for student in students]
         student_subjects_map = self.repo.get_registered_students_and_subjects(
-            request.semester_id, student_id=request.student_id
+            student_id=request.student_id
         )
         existing_by_student = {
             invoice.student_id: invoice
-            for invoice in self.repo.list_invoices_for_students_for_update(
-                request.semester_id, student_ids
-            )
+            for invoice in self.repo.list_invoices_for_students_for_update(student_ids)
         }
         total_generated = 0
         total_skipped = 0
@@ -298,7 +280,7 @@ class TuitionService:
 
         for student in students:
             subjects = student_subjects_map.get(student.id, [])
-            items, total_tuition = self._build_invoice_items(student, semester, rates, subjects)
+            items, total_tuition = self._build_invoice_items(student, rates, subjects)
             amount_due = total_tuition
             existing = existing_by_student.get(student.id)
             if existing and (
@@ -309,7 +291,6 @@ class TuitionService:
             if existing is None:
                 invoice = TuitionInvoice(
                     student_id=student.id,
-                    semester_id=semester.id,
                     total_tuition=total_tuition,
                     amount_due=amount_due,
                     amount_paid=0,
@@ -343,31 +324,29 @@ class TuitionService:
         )
 
     # ==================== STUDENT TUITION VIEW ====================
-    def get_student_tuition(self, user: User, semester_id: int | None = None) -> TuitionInvoiceDto:
+    def get_student_tuition(self, user: User) -> TuitionInvoiceDto:
         student = self.students.get_by_user_id(user.id)
         if student is None:
             raise AppError(ErrorCode.FORBIDDEN)
 
-        if semester_id is None:
-            semester_id = SemesterService(self.db).get_current().id
-
-        invoice = self.repo.get_invoice(student.id, semester_id)
-        semester = self.semesters.get_by_id(semester_id)
-        if semester is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, details=[field_error("semesterId", "Học kỳ không tồn tại")]
-            )
+        invoice = self.repo.get_invoice(student.id)
 
         if invoice is None:
-            subj_map = self.repo.get_registered_students_and_subjects(semester_id, student.id)
-            subjects = subj_map.get(student.id, [])
-            if subjects:
-                rates = self.repo.list_rates(semester_id)
-                if not rates:
-                    raise AppError(ErrorCode.TUITION_RATE_NOT_FOUND)
-                self.generate_single_invoice(student, semester, rates, subjects)
-                self.db.commit()
-                invoice = self.repo.get_invoice(student.id, semester_id)
+            # Khóa dòng Student trước nhánh lazy-generate để chống 2 request đồng thời gây IntegrityError
+            student = self.students.get_by_user_id_for_update(user.id)
+            if student is None:
+                raise AppError(ErrorCode.FORBIDDEN)
+            invoice = self.repo.get_invoice(student.id)
+            if invoice is None:
+                subj_map = self.repo.get_registered_students_and_subjects(student.id)
+                subjects = subj_map.get(student.id, [])
+                if subjects:
+                    rates = self.repo.list_rates()
+                    if not rates:
+                        raise AppError(ErrorCode.TUITION_RATE_NOT_FOUND)
+                    self.generate_single_invoice(student, rates, subjects)
+                    self.db.commit()
+                    invoice = self.repo.get_invoice(student.id)
 
         if invoice is None:
             return TuitionInvoiceDto(
@@ -377,16 +356,14 @@ class TuitionService:
                 student_name=student.full_name,
                 cohort=student.cohort,
                 major=student.major,
-                semester_id=semester_id,
-                semester_code=semester.semester_code,
                 total_tuition=0,
                 amount_due=0,
                 amount_paid=0,
                 balance=0,
-                status="UNPAID",
+                status=InvoiceStatus.UNPAID,
                 is_stale=False,
                 items=[],
-                payments=[],
+                receipts=[],
                 created_at=now_vn(),
                 updated_at=now_vn(),
             )
@@ -398,24 +375,13 @@ class TuitionService:
                 subject_code=item.subject_code,
                 subject_name=item.subject_name,
                 credits=item.credits,
-                tuition_credits=item.tuition_credits,
+                tuition_credits=float(item.tuition_credits),
                 price_per_credit=item.price_per_credit,
                 amount=item.amount,
             )
             for item in invoice.items
         ]
-
-        payments_dtos = [
-            TuitionPaymentDto(
-                id=p.id,
-                amount=p.amount,
-                idempotency_key=p.idempotency_key,
-                payment_method=p.payment_method,
-                paid_at=to_vn(p.paid_at),
-                receipt_no=p.receipt.receipt_no if p.receipt else None,
-            )
-            for p in invoice.payments
-        ]
+        receipts_dtos = [self._receipt_dto(r, student) for r in invoice.receipts]
 
         balance = max(0, invoice.amount_due - invoice.amount_paid)
         return TuitionInvoiceDto(
@@ -425,47 +391,46 @@ class TuitionService:
             student_name=student.full_name,
             cohort=student.cohort,
             major=student.major,
-            semester_id=invoice.semester_id,
-            semester_code=invoice.semester.semester_code if invoice.semester else "",
             total_tuition=invoice.total_tuition,
             amount_due=invoice.amount_due,
             amount_paid=invoice.amount_paid,
             balance=balance,
-            status=invoice.status.value,
+            status=invoice.status,
             is_stale=invoice.is_stale,
             items=items_dtos,
-            payments=payments_dtos,
+            receipts=receipts_dtos,
             created_at=to_vn(invoice.created_at),
             updated_at=to_vn(invoice.updated_at),
         )
 
-    # ==================== IDEMPOTENT PAYMENT ====================
+    # ==================== IDEMPOTENT SINGLE PAYMENT & RECEIPT ====================
     def make_payment(self, user: User, request: PaymentCreateRequest) -> ReceiptDto:
-        """Thực hiện thanh toán giả lập học phí idempotent và phát hành biên lai bất biến."""
-        student = self.students.get_by_user_id(user.id)
+        """Thực hiện thanh toán học phí một lần idempotent và phát hành biên lai bất biến."""
+        student = self.students.get_by_user_id_for_update(user.id)
         if student is None:
             raise AppError(ErrorCode.FORBIDDEN)
 
-        existing_payment = self.repo.get_payment_by_key(student.id, request.idempotency_key)
-        if existing_payment and existing_payment.receipt:
-            return self._receipt_dto(existing_payment.receipt, student)
+        existing_receipt = self.repo.get_receipt_by_key(
+            student.id, request.idempotency_key, for_update=True
+        )
+        if existing_receipt is not None:
+            return self._receipt_dto(existing_receipt, student)
 
-        semester_id = SemesterService(self.db).get_current().id
-
-        invoice = self.repo.get_invoice_by_student_semester_for_update(student.id, semester_id)
+        invoice = self.repo.get_invoice_by_student_for_update(student.id)
         if invoice is None:
             raise AppError(ErrorCode.INVOICE_NOT_FOUND)
 
-        existing_payment = self.repo.get_payment_by_key(student.id, request.idempotency_key)
-        if existing_payment and existing_payment.receipt:
-            return self._receipt_dto(existing_payment.receipt, student)
+        existing_receipt = self.repo.get_receipt_by_key(
+            student.id, request.idempotency_key, for_update=True
+        )
+        if existing_receipt is not None:
+            return self._receipt_dto(existing_receipt, student)
 
         if invoice.status == InvoiceStatus.PAID:
             raise AppError(ErrorCode.INVOICE_ALREADY_PAID)
         if invoice.status == InvoiceStatus.CANCELLED:
             raise AppError(ErrorCode.INVOICE_CANCELLED)
 
-        # Thanh toán một lần: luôn nộp đúng toàn bộ số tiền còn phải nộp.
         amount = invoice.amount_due - invoice.amount_paid
         if amount <= 0:
             raise AppError(
@@ -473,21 +438,9 @@ class TuitionService:
                 details=[field_error("invoice", "Hóa đơn không có số tiền cần thanh toán")],
             )
 
-        payment = TuitionPayment(
-            invoice_id=invoice.id,
-            student_id=student.id,
-            amount=amount,
-            idempotency_key=request.idempotency_key,
-            payment_method="SIMULATED",
-        )
-        self.repo.add_payment(payment)
-
         invoice.amount_paid += amount
         invoice.status = InvoiceStatus.PAID
-
-        semester = self.semesters.get_by_id(semester_id)
-        semester_code = semester.semester_code if semester else "2026.1"
-        receipt_no = self.repo.next_receipt_number(semester_id, semester_code)
+        invoice.is_stale = False
 
         snapshot_items = [
             {
@@ -500,14 +453,29 @@ class TuitionService:
             }
             for item in invoice.items
         ]
-        receipt_data = {
+
+        # Cấp số biên lai trực tiếp từ khóa tự tăng receipt_id (không cần bảng RECEIPT_SEQUENCES)
+        receipt = Receipt(
+            receipt_no=f"PENDING-{uuid4().hex}",
+            invoice_id=invoice.id,
+            student_id=student.id,
+            amount=amount,
+            idempotency_key=request.idempotency_key,
+            payment_method="SIMULATED",
+            receipt_data={},
+        )
+        self.repo.add_receipt(receipt)
+
+        receipt_no = f"BL-{settings.semester_code}-{receipt.id:06d}"
+        receipt.receipt_no = receipt_no
+        receipt.receipt_data = {
             "receiptNo": receipt_no,
             "studentCode": student.student_code,
             "fullName": student.full_name,
             "cohort": student.cohort or "",
             "major": student.major or "",
-            "semesterCode": semester_code,
-            "semesterName": semester.name if semester else "",
+            "semesterCode": settings.semester_code,
+            "semesterName": settings.semester_name,
             "items": snapshot_items,
             "totalTuition": invoice.total_tuition,
             "amountDue": invoice.amount_due,
@@ -515,61 +483,36 @@ class TuitionService:
             "cumulativePaid": invoice.amount_paid,
             "balanceRemaining": max(0, invoice.amount_due - invoice.amount_paid),
             "amountInWords": number_to_vietnamese_words(amount),
-            "paymentMethod": "Thanh toán giả lập",
+            "paymentMethod": "Thanh toán trực tuyến",
         }
-
-        receipt = Receipt(
-            receipt_no=receipt_no,
-            payment=payment,
-            student_id=student.id,
-            invoice_id=invoice.id,
-            amount=amount,
-            receipt_data=receipt_data,
-        )
-        self.repo.add_receipt(receipt)
         self.db.commit()
 
         return self._receipt_dto(receipt, student)
 
     @staticmethod
-    def _receipt_dto(receipt: Receipt, student: Student) -> ReceiptDto:
+    def _receipt_dto(receipt: Receipt, student: Student | None) -> ReceiptDto:
         return ReceiptDto(
             id=receipt.id,
             receipt_no=receipt.receipt_no,
-            payment_id=receipt.payment_id,
-            student_id=receipt.student_id,
-            student_code=student.student_code,
-            student_name=student.full_name,
             invoice_id=receipt.invoice_id,
+            student_id=receipt.student_id,
+            student_code=student.student_code if student else None,
+            student_name=student.full_name if student else None,
             amount=receipt.amount,
             amount_in_words=number_to_vietnamese_words(receipt.amount),
+            payment_method=receipt.payment_method,
             issued_at=to_vn(receipt.issued_at),
             receipt_data=receipt.receipt_data,
         )
 
     # ==================== RECEIPTS QUERIES ====================
-    def list_student_receipts(self, user: User, semester_id: int | None = None) -> list[ReceiptDto]:
+    def list_student_receipts(self, user: User) -> list[ReceiptDto]:
         student = self.students.get_by_user_id(user.id)
         if student is None:
             raise AppError(ErrorCode.FORBIDDEN)
 
-        entities = self.repo.list_receipts_by_student(student.id, semester_id)
-        return [
-            ReceiptDto(
-                id=r.id,
-                receipt_no=r.receipt_no,
-                payment_id=r.payment_id,
-                student_id=r.student_id,
-                student_code=student.student_code,
-                student_name=student.full_name,
-                invoice_id=r.invoice_id,
-                amount=r.amount,
-                amount_in_words=number_to_vietnamese_words(r.amount),
-                issued_at=to_vn(r.issued_at),
-                receipt_data=r.receipt_data,
-            )
-            for r in entities
-        ]
+        entities = self.repo.list_receipts_by_student(student.id)
+        return [self._receipt_dto(r, student) for r in entities]
 
     def get_receipt(self, user: User, receipt_id: int) -> ReceiptDto:
         receipt = self.repo.get_receipt_by_id(receipt_id)
@@ -583,31 +526,17 @@ class TuitionService:
         elif user.role != Role.ADMIN:
             raise AppError(ErrorCode.FORBIDDEN)
 
-        return ReceiptDto(
-            id=receipt.id,
-            receipt_no=receipt.receipt_no,
-            payment_id=receipt.payment_id,
-            student_id=receipt.student_id,
-            student_code=receipt.student.student_code if receipt.student else None,
-            student_name=receipt.student.full_name if receipt.student else None,
-            invoice_id=receipt.invoice_id,
-            amount=receipt.amount,
-            amount_in_words=number_to_vietnamese_words(receipt.amount),
-            issued_at=to_vn(receipt.issued_at),
-            receipt_data=receipt.receipt_data,
-        )
+        return self._receipt_dto(receipt, receipt.student)
 
     # ==================== ADMIN INVOICES & SUMMARY ====================
     def list_admin_invoices(
         self,
-        semester_id: int,
-        status: str | None,
+        status: InvoiceStatus | str | None,
         student_code: str | None,
         paging: PageParams,
     ) -> Page[TuitionInvoiceDto]:
         st_enum = InvoiceStatus(status) if status else None
         invoices, total = self.repo.list_invoices(
-            semester_id=semester_id,
             status=st_enum,
             student_code=student_code,
             offset=paging.offset,
@@ -622,16 +551,14 @@ class TuitionService:
                 student_name=inv.student.full_name if inv.student else "",
                 cohort=inv.student.cohort if inv.student else None,
                 major=inv.student.major if inv.student else None,
-                semester_id=inv.semester_id,
-                semester_code=inv.semester.semester_code if inv.semester else "",
                 total_tuition=inv.total_tuition,
                 amount_due=inv.amount_due,
                 amount_paid=inv.amount_paid,
                 balance=max(0, inv.amount_due - inv.amount_paid),
-                status=inv.status.value,
+                status=inv.status,
                 is_stale=inv.is_stale,
                 items=[],
-                payments=[],
+                receipts=[],
                 created_at=to_vn(inv.created_at),
                 updated_at=to_vn(inv.updated_at),
             )
@@ -639,17 +566,13 @@ class TuitionService:
         ]
         return Page.of(dtos, paging, total)
 
-    def get_summary(self, semester_id: int) -> TuitionSummaryDto:
-        semester = self.semesters.get_by_id(semester_id)
-        data = self.repo.get_summary(semester_id)
+    def get_summary(self) -> TuitionSummaryDto:
+        data = self.repo.get_summary()
         return TuitionSummaryDto(
-            semester_id=semester_id,
-            semester_code=semester.semester_code if semester else "",
             total_invoices=data["totalInvoices"],
             total_amount_due=data["totalAmountDue"],
             total_amount_paid=data["totalAmountPaid"],
             total_balance=data["totalBalance"],
             paid_count=data["paidCount"],
-            partially_paid_count=data["partiallyPaidCount"],
             unpaid_count=data["unpaidCount"],
         )

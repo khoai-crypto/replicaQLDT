@@ -12,7 +12,6 @@ import { Rate, Trend } from 'k6/metrics';
  */
 
 const BASE_URL = (__ENV.BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
-const SEMESTER_ID = Number(__ENV.SEMESTER_ID || 0);
 const PAGE_SIZE = Number(__ENV.PAGE_SIZE || 20);
 const MODE = (__ENV.MODE || 'read').toLowerCase();
 const PROFILE = (__ENV.PROFILE || 'load').toLowerCase();
@@ -54,9 +53,6 @@ const profiles = {
   ],
 };
 
-if (!SEMESTER_ID || !Number.isInteger(SEMESTER_ID)) {
-  throw new Error('Set SEMESTER_ID to the active semester ID.');
-}
 if (!PASSWORD) {
   throw new Error('Set STUDENT_PASSWORD; do not put credentials in this script.');
 }
@@ -161,7 +157,7 @@ function ensureLogin() {
 
 function readPortal() {
   const catalog = http.get(
-    `${BASE_URL}/api/sections?semesterId=${SEMESTER_ID}&page=1&size=${PAGE_SIZE}`,
+    `${BASE_URL}/api/sections?page=1&size=${PAGE_SIZE}`,
     requestOptions({ endpoint: 'sections-list' }, authHeaders()),
   );
   sectionsDuration.add(catalog.timings.duration);
@@ -176,7 +172,7 @@ function readPortal() {
   registrationChecks.add(catalogOk);
 
   const mine = http.get(
-    `${BASE_URL}/api/registrations/me?semesterId=${SEMESTER_ID}`,
+    `${BASE_URL}/api/registrations/me`,
     requestOptions({ endpoint: 'registrations-me' }, authHeaders()),
   );
   registrationsDuration.add(mine.timings.duration);
@@ -220,7 +216,7 @@ function registrationCycle(mineBody) {
 
   // Verify that the exact new registration is visible to the same student.
   const afterCreate = http.get(
-    `${BASE_URL}/api/registrations/me?semesterId=${SEMESTER_ID}`,
+    `${BASE_URL}/api/registrations/me`,
     requestOptions({ endpoint: 'registrations-me-after-create' }, authHeaders()),
   );
   registrationsDuration.add(afterCreate.timings.duration);
@@ -245,7 +241,7 @@ function registrationCycle(mineBody) {
   registrationChecks.add(deleteOk);
 
   const afterDelete = http.get(
-    `${BASE_URL}/api/registrations/me?semesterId=${SEMESTER_ID}`,
+    `${BASE_URL}/api/registrations/me`,
     requestOptions({ endpoint: 'registrations-me-after-delete' }, authHeaders()),
   );
   registrationsDuration.add(afterDelete.timings.duration);

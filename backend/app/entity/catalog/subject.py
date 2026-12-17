@@ -8,7 +8,13 @@ from app.entity.base import Base, BigInt
 
 class Subject(Base):
     __tablename__ = "SUBJECTS"
-    __table_args__ = (CheckConstraint("credits > 0", name="credits_positive"),)
+    __table_args__ = (
+        CheckConstraint("credits > 0", name="credits_positive"),
+        CheckConstraint(
+            "tuition_credits IS NULL OR tuition_credits > 0",
+            name="tuition_credits_positive",
+        ),
+    )
 
     id: Mapped[int] = mapped_column("subject_id", BigInt, primary_key=True, autoincrement=True)
     subject_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)

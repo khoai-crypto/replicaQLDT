@@ -5,42 +5,54 @@ from sqlalchemy.orm import joinedload, lazyload
 
 from app.entity.auth.student import Student
 from app.entity.catalog.course_section import CourseSection
-from app.entity.catalog.semester import Semester
 from app.entity.catalog.subject import Subject
 from app.entity.registration.registration import Registration
 from app.entity.tuition.receipt import Receipt
-from app.entity.tuition.receipt_sequence import ReceiptSequence
 from app.entity.tuition.tuition_invoice import InvoiceStatus, TuitionInvoice
 from app.entity.tuition.tuition_invoice_item import TuitionInvoiceItem
-from app.entity.tuition.tuition_payment import TuitionPayment
 from app.entity.tuition.tuition_rate import TuitionRate
 from app.repository.base import BaseRepository
 
 
 class TuitionRepository(BaseRepository):
-    def lock_semester(self, semester_id: int) -> None:
-        self.db.execute(select(Semester.id).where(Semester.id == semester_id).with_for_update())
-
     def list_students_for_update(self, student_id: int | None = None) -> list[Student]:
         stmt = select(Student).options(lazyload(Student.user)).order_by(Student.id)
         if student_id is not None:
             stmt = stmt.where(Student.id == student_id)
         return list(self.db.scalars(stmt.with_for_update()).all())
 
-    # ==================== TUITION RATES ====================
-    def list_rates(self, semester_id: int | None = None) -> list[TuitionRate]:
-        stmt = select(TuitionRate).options(joinedload(TuitionRate.semester))
-        if semester_id is not None:
-            stmt = stmt.where(TuitionRate.semester_id == semester_id)
-        stmt = stmt.order_by(TuitionRate.semester_id.desc(), TuitionRate.id.asc())
+    def lock_students_by_ids(self, student_ids: list[int]) -> list[Student]:
+        if not student_ids:
+            return []
+        stmt = (
+            select(Student)
+            .options(lazyload(Student.user))
+            .where(Student.id.in_(sorted(set(student_ids))))
+            .order_by(Student.id)
+            .with_for_update()
+        )
         return list(self.db.scalars(stmt).all())
 
-    def get_rate_by_id(self, rate_id: int) -> TuitionRate | None:
+    # ==================== TUITION RATES ====================
+    def list_student_majors(self) -> list[str]:
         stmt = (
-            select(TuitionRate)
-            .options(joinedload(TuitionRate.semester))
-            .where(TuitionRate.id == rate_id)
+            select(Student.major)
+            .where(Student.major.is_not(None), func.trim(Student.major) != "")
+            .distinct()
+            .order_by(Student.major.asc())
         )
+        return list(self.db.scalars(stmt).all())
+
+    def list_rates(self, *, for_update: bool = False) -> list[TuitionRate]:
+        stmt = select(TuitionRate).order_by(TuitionRate.id.asc())
+        if for_update:
+            stmt = stmt.with_for_update()
+        return list(self.db.scalars(stmt).all())
+
+    def get_rate_by_id(self, rate_id: int, *, for_update: bool = False) -> TuitionRate | None:
+        stmt = select(TuitionRate).where(TuitionRate.id == rate_id)
+        if for_update:
+            stmt = stmt.with_for_update()
         return self.db.scalars(stmt).first()
 
     def add_rate(self, rate: TuitionRate) -> TuitionRate:
@@ -52,71 +64,38 @@ class TuitionRepository(BaseRepository):
         self.db.delete(rate)
         self.db.flush()
 
-    def mark_invoices_stale(self, semester_id: int, student_id: int | None = None) -> None:
-        stmt = select(TuitionInvoice).where(TuitionInvoice.semester_id == semester_id)
+    def mark_invoices_stale(self, student_id: int | None = None) -> None:
+        stmt = select(TuitionInvoice)
         if student_id is not None:
             stmt = stmt.where(TuitionInvoice.student_id == student_id)
         for invoice in self.db.scalars(stmt):
             invoice.is_stale = True
 
     # ==================== TUITION INVOICES ====================
-    def get_invoice(self, student_id: int, semester_id: int) -> TuitionInvoice | None:
+    def get_invoice(self, student_id: int) -> TuitionInvoice | None:
         stmt = (
             select(TuitionInvoice)
             .options(
                 joinedload(TuitionInvoice.student).joinedload(Student.user),
-                joinedload(TuitionInvoice.semester),
                 joinedload(TuitionInvoice.items).joinedload(TuitionInvoiceItem.subject),
-                joinedload(TuitionInvoice.payments).joinedload(TuitionPayment.receipt),
+                joinedload(TuitionInvoice.receipts),
             )
-            .where(
-                TuitionInvoice.student_id == student_id,
-                TuitionInvoice.semester_id == semester_id,
-            )
+            .where(TuitionInvoice.student_id == student_id)
         )
         return self.db.scalars(stmt).unique().first()
 
-    def get_invoice_by_id(self, invoice_id: int) -> TuitionInvoice | None:
+    def get_invoice_by_student_for_update(self, student_id: int) -> TuitionInvoice | None:
         stmt = (
-            select(TuitionInvoice)
-            .options(
-                joinedload(TuitionInvoice.student).joinedload(Student.user),
-                joinedload(TuitionInvoice.semester),
-                joinedload(TuitionInvoice.items).joinedload(TuitionInvoiceItem.subject),
-                joinedload(TuitionInvoice.payments).joinedload(TuitionPayment.receipt),
-            )
-            .where(TuitionInvoice.id == invoice_id)
-        )
-        return self.db.scalars(stmt).unique().first()
-
-    def get_invoice_by_id_for_update(self, invoice_id: int) -> TuitionInvoice | None:
-        stmt = select(TuitionInvoice).where(TuitionInvoice.id == invoice_id).with_for_update()
-        return self.db.scalars(stmt).first()
-
-    def get_invoice_by_student_semester_for_update(
-        self, student_id: int, semester_id: int
-    ) -> TuitionInvoice | None:
-        stmt = (
-            select(TuitionInvoice)
-            .where(
-                TuitionInvoice.student_id == student_id,
-                TuitionInvoice.semester_id == semester_id,
-            )
-            .with_for_update()
+            select(TuitionInvoice).where(TuitionInvoice.student_id == student_id).with_for_update()
         )
         return self.db.scalars(stmt).first()
 
-    def list_invoices_for_students_for_update(
-        self, semester_id: int, student_ids: list[int]
-    ) -> list[TuitionInvoice]:
+    def list_invoices_for_students_for_update(self, student_ids: list[int]) -> list[TuitionInvoice]:
         if not student_ids:
             return []
         stmt = (
             select(TuitionInvoice)
-            .where(
-                TuitionInvoice.semester_id == semester_id,
-                TuitionInvoice.student_id.in_(student_ids),
-            )
+            .where(TuitionInvoice.student_id.in_(student_ids))
             .order_by(TuitionInvoice.student_id)
             .with_for_update()
         )
@@ -124,21 +103,14 @@ class TuitionRepository(BaseRepository):
 
     def list_invoices(
         self,
-        semester_id: int,
         status: InvoiceStatus | None,
         student_code: str | None,
         offset: int,
         limit: int,
     ) -> tuple[list[TuitionInvoice], int]:
-        base_stmt = (
-            select(TuitionInvoice)
-            .join(Student, TuitionInvoice.student_id == Student.id)
-            .where(TuitionInvoice.semester_id == semester_id)
-        )
-        count_stmt = (
-            select(func.count(TuitionInvoice.id))
-            .join(Student, TuitionInvoice.student_id == Student.id)
-            .where(TuitionInvoice.semester_id == semester_id)
+        base_stmt = select(TuitionInvoice).join(Student, TuitionInvoice.student_id == Student.id)
+        count_stmt = select(func.count(TuitionInvoice.id)).join(
+            Student, TuitionInvoice.student_id == Student.id
         )
 
         if status is not None:
@@ -154,9 +126,8 @@ class TuitionRepository(BaseRepository):
         items_stmt = (
             base_stmt.options(
                 joinedload(TuitionInvoice.student).joinedload(Student.user),
-                joinedload(TuitionInvoice.semester),
                 joinedload(TuitionInvoice.items),
-                joinedload(TuitionInvoice.payments),
+                joinedload(TuitionInvoice.receipts),
             )
             .order_by(Student.student_code.asc())
             .offset(offset)
@@ -164,7 +135,7 @@ class TuitionRepository(BaseRepository):
         )
         return list(self.db.scalars(items_stmt).unique().all()), total
 
-    def get_summary(self, semester_id: int) -> dict[str, int]:
+    def get_summary(self) -> dict[str, int]:
         totals = self.db.execute(
             select(
                 func.count(TuitionInvoice.id),
@@ -174,26 +145,19 @@ class TuitionRepository(BaseRepository):
                     func.sum(case((TuitionInvoice.status == InvoiceStatus.PAID, 1), else_=0)), 0
                 ),
                 func.coalesce(
-                    func.sum(
-                        case((TuitionInvoice.status == InvoiceStatus.PARTIALLY_PAID, 1), else_=0)
-                    ),
-                    0,
-                ),
-                func.coalesce(
                     func.sum(case((TuitionInvoice.status == InvoiceStatus.UNPAID, 1), else_=0)), 0
                 ),
-            ).where(TuitionInvoice.semester_id == semester_id)
+            )
         ).one()
-        total_invoices, total_due, total_paid, paid_cnt, part_cnt, unpaid_cnt = totals
+        total_invoices, total_due, total_paid, paid_cnt, unpaid_cnt = totals
 
         return {
-            "totalInvoices": total_invoices,
-            "totalAmountDue": total_due,
-            "totalAmountPaid": total_paid,
-            "totalBalance": max(0, total_due - total_paid),
-            "paidCount": paid_cnt,
-            "partiallyPaidCount": part_cnt,
-            "unpaidCount": unpaid_cnt,
+            "totalInvoices": int(total_invoices or 0),
+            "totalAmountDue": int(total_due or 0),
+            "totalAmountPaid": int(total_paid or 0),
+            "totalBalance": max(0, int(total_due or 0) - int(total_paid or 0)),
+            "paidCount": int(paid_cnt or 0),
+            "unpaidCount": int(unpaid_cnt or 0),
         }
 
     def add_invoice(self, invoice: TuitionInvoice) -> TuitionInvoice:
@@ -213,50 +177,39 @@ class TuitionRepository(BaseRepository):
                 delete(TuitionInvoiceItem).where(TuitionInvoiceItem.invoice_id.in_(invoice_ids))
             )
 
-    # ==================== TUITION PAYMENTS ====================
-    def get_payment_by_key(self, student_id: int, idempotency_key: str) -> TuitionPayment | None:
-        stmt = (
-            select(TuitionPayment)
-            .options(joinedload(TuitionPayment.receipt))
-            .where(
-                TuitionPayment.student_id == student_id,
-                TuitionPayment.idempotency_key == idempotency_key,
-            )
+    # ==================== RECEIPTS (MERGED PAYMENT + RECEIPT) ====================
+    def get_receipt_by_key(
+        self, student_id: int, idempotency_key: str, *, for_update: bool = False
+    ) -> Receipt | None:
+        stmt = select(Receipt).where(
+            Receipt.student_id == student_id,
+            Receipt.idempotency_key == idempotency_key,
         )
+        if for_update:
+            stmt = stmt.with_for_update()
         return self.db.scalars(stmt).first()
 
-    def add_payment(self, payment: TuitionPayment) -> TuitionPayment:
-        self.db.add(payment)
-        self.db.flush()
-        return payment
-
-    # ==================== RECEIPTS & SEQUENCES ====================
     def get_receipt_by_id(self, receipt_id: int) -> Receipt | None:
         stmt = (
             select(Receipt)
             .options(
                 joinedload(Receipt.student).joinedload(Student.user),
-                joinedload(Receipt.invoice).joinedload(TuitionInvoice.semester),
+                joinedload(Receipt.invoice),
             )
             .where(Receipt.id == receipt_id)
         )
         return self.db.scalars(stmt).first()
 
-    def list_receipts_by_student(
-        self, student_id: int, semester_id: int | None = None
-    ) -> list[Receipt]:
+    def list_receipts_by_student(self, student_id: int) -> list[Receipt]:
         stmt = (
             select(Receipt)
-            .join(TuitionInvoice, Receipt.invoice_id == TuitionInvoice.id)
             .options(
                 joinedload(Receipt.student).joinedload(Student.user),
-                joinedload(Receipt.invoice).joinedload(TuitionInvoice.semester),
+                joinedload(Receipt.invoice),
             )
             .where(Receipt.student_id == student_id)
+            .order_by(Receipt.id.desc())
         )
-        if semester_id is not None:
-            stmt = stmt.where(TuitionInvoice.semester_id == semester_id)
-        stmt = stmt.order_by(Receipt.id.desc())
         return list(self.db.scalars(stmt).all())
 
     def add_receipt(self, receipt: Receipt) -> Receipt:
@@ -264,37 +217,15 @@ class TuitionRepository(BaseRepository):
         self.db.flush()
         return receipt
 
-    def next_receipt_number(self, semester_id: int, semester_code: str) -> str:
-        """Sinh số biên lai tuần tự có khóa dòng chống race condition (BL-<kỳ>-<6 số>)."""
-        self.db.execute(select(Semester.id).where(Semester.id == semester_id).with_for_update())
-        seq = self.db.scalars(
-            select(ReceiptSequence)
-            .where(ReceiptSequence.semester_id == semester_id)
-            .with_for_update()
-        ).first()
-
-        if seq is None:
-            seq = ReceiptSequence(semester_id=semester_id, current_number=1)
-            self.db.add(seq)
-            self.db.flush()
-            next_num = 1
-        else:
-            seq.current_number += 1
-            self.db.flush()
-            next_num = seq.current_number
-
-        return f"BL-{semester_code}-{next_num:06d}"
-
     # ==================== BATCH HELPERS ====================
     def get_registered_students_and_subjects(
-        self, semester_id: int, student_id: int | None = None
+        self, student_id: int | None = None
     ) -> dict[int, list[Subject]]:
         """Lấy danh sách môn học đã đăng ký theo từng sinh viên trong 1 query tránh N+1."""
         stmt = (
             select(Registration.student_id, Subject)
             .join(CourseSection, Registration.section_id == CourseSection.id)
             .join(Subject, CourseSection.subject_id == Subject.id)
-            .where(CourseSection.semester_id == semester_id)
         )
         if student_id is not None:
             stmt = stmt.where(Registration.student_id == student_id)

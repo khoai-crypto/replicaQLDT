@@ -15,7 +15,6 @@ class RegistrationRepository(BaseRepository):
             select(Registration)
             .options(
                 joinedload(Registration.section).joinedload(CourseSection.subject),
-                joinedload(Registration.section).joinedload(CourseSection.semester),
                 joinedload(Registration.section)
                 .joinedload(CourseSection.lecturer)
                 .joinedload(Lecturer.user),
@@ -41,17 +40,14 @@ class RegistrationRepository(BaseRepository):
         )
         return self.db.scalars(stmt).first() is not None
 
-    def find_same_subject(
-        self, student_id: int, subject_id: int, semester_id: int
-    ) -> Registration | None:
-        """Sinh viên đã đăng ký lớp khác của cùng môn trong học kỳ chưa?"""
+    def find_same_subject(self, student_id: int, subject_id: int) -> Registration | None:
+        """Sinh viên đã đăng ký lớp khác của cùng môn trong học kỳ 2026.2 chưa?"""
         stmt = (
             select(Registration)
             .join(CourseSection, Registration.section_id == CourseSection.id)
             .where(
                 Registration.student_id == student_id,
                 CourseSection.subject_id == subject_id,
-                CourseSection.semester_id == semester_id,
             )
         )
         return self.db.scalars(stmt).first()
@@ -59,13 +55,12 @@ class RegistrationRepository(BaseRepository):
     def find_schedule_conflicts(
         self, student_id: int, section: CourseSection
     ) -> list[CourseSection]:
-        """Các lớp sinh viên đã đăng ký mà trùng thứ + giao tiết + giao tuần với `section`."""
+        """Các lớp sinh viên đã đăng ký mà trùng thứ + giao tiết + giao tuần (xét chẵn/lẻ) với `section`."""
         stmt = (
             select(CourseSection)
             .join(Registration, Registration.section_id == CourseSection.id)
             .where(
                 Registration.student_id == student_id,
-                CourseSection.semester_id == section.semester_id,
                 CourseSection.id != section.id,
                 CourseSection.day_of_week == section.day_of_week,
             )
@@ -85,6 +80,7 @@ class RegistrationRepository(BaseRepository):
                     "endPeriod": slot.end_period,
                     "startWeek": slot.start_week,
                     "endWeek": slot.end_week,
+                    "weekType": slot.week_type.value,
                 }
                 for slot in [section, *candidates]
             ]
@@ -100,35 +96,28 @@ class RegistrationRepository(BaseRepository):
         }
         return [c for c in candidates if c.section_code in conflicting_codes]
 
-    def total_credits(self, student_id: int, semester_id: int) -> int:
+    def total_credits(self, student_id: int) -> int:
         stmt = (
             select(func.coalesce(func.sum(Subject.credits), 0))
             .select_from(Registration)
             .join(CourseSection, Registration.section_id == CourseSection.id)
             .join(Subject, CourseSection.subject_id == Subject.id)
-            .where(
-                Registration.student_id == student_id,
-                CourseSection.semester_id == semester_id,
-            )
+            .where(Registration.student_id == student_id)
         )
         return int(self.db.scalar(stmt) or 0)
 
-    def list_by_student(self, student_id: int, semester_id: int) -> list[Registration]:
+    def list_by_student(self, student_id: int) -> list[Registration]:
         stmt = (
             select(Registration)
             .join(CourseSection, Registration.section_id == CourseSection.id)
             .options(
                 joinedload(Registration.section).joinedload(CourseSection.subject),
-                joinedload(Registration.section).joinedload(CourseSection.semester),
                 joinedload(Registration.section)
                 .joinedload(CourseSection.lecturer)
                 .joinedload(Lecturer.user),
                 joinedload(Registration.section).joinedload(CourseSection.room),
             )
-            .where(
-                Registration.student_id == student_id,
-                CourseSection.semester_id == semester_id,
-            )
+            .where(Registration.student_id == student_id)
             .order_by(
                 CourseSection.day_of_week.asc(),
                 CourseSection.start_period.asc(),
@@ -149,13 +138,6 @@ class RegistrationRepository(BaseRepository):
         )
         return list(self.db.scalars(stmt).all())
 
-    def registered_section_ids_for_student(self, student_id: int, semester_id: int) -> set[int]:
-        stmt = (
-            select(Registration.section_id)
-            .join(CourseSection, Registration.section_id == CourseSection.id)
-            .where(
-                Registration.student_id == student_id,
-                CourseSection.semester_id == semester_id,
-            )
-        )
+    def registered_section_ids_for_student(self, student_id: int) -> set[int]:
+        stmt = select(Registration.section_id).where(Registration.student_id == student_id)
         return set(self.db.scalars(stmt).all())

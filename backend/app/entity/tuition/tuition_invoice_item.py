@@ -18,15 +18,19 @@ class TuitionInvoiceItem(Base):
         CheckConstraint("tuition_credits > 0", name="item_tuition_credits_positive"),
         CheckConstraint("price_per_credit > 0", name="item_price_positive"),
         CheckConstraint("amount >= 0", name="item_amount_non_negative"),
-        Index("idx_invoice_items_invoice_id", "invoice_id"),
+        Index("ix_tuition_invoice_items_invoice", "invoice_id"),
     )
 
     id: Mapped[int] = mapped_column("item_id", BigInt, primary_key=True, autoincrement=True)
     invoice_id: Mapped[int] = mapped_column(
-        BigInt, ForeignKey("TUITION_INVOICES.invoice_id", ondelete="RESTRICT"), nullable=False
+        BigInt,
+        ForeignKey("TUITION_INVOICES.invoice_id", onupdate="CASCADE", ondelete="RESTRICT"),
+        nullable=False,
     )
     subject_id: Mapped[int] = mapped_column(
-        BigInt, ForeignKey("SUBJECTS.subject_id", ondelete="RESTRICT"), nullable=False
+        BigInt,
+        ForeignKey("SUBJECTS.subject_id", onupdate="CASCADE", ondelete="RESTRICT"),
+        nullable=False,
     )
     subject_code: Mapped[str] = mapped_column(String(20), nullable=False)
     subject_name: Mapped[str] = mapped_column(String(150), nullable=False)

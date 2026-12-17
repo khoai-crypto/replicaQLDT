@@ -30,13 +30,21 @@ import type {
   SubjectUpdateRequest,
 } from "../../shared/api/api-types";
 import { readApiError } from "../../shared/api/client";
+import {
+  DAY_COLUMNS,
+  DEFAULT_NUM_WEEKS,
+  DEFAULT_SEMESTER_LABEL,
+  MAX_PERIODS_PER_DAY,
+  WEEK_TYPE_OPTIONS,
+  formatWeeks,
+} from "../../shared/api/queryClient";
+import { useDebouncedValue } from "../../shared/hooks/useDebouncedValue";
 import GradeComponentsConfigModal from "./GradeComponentsConfigModal";
 import {
   createSection,
   createSubject,
   deleteSection,
   deleteSubject,
-  fetchCurrentSemester,
   fetchLookups,
   fetchSections,
   fetchSubjects,
@@ -45,9 +53,9 @@ import {
 } from "./catalogApi";
 
 const PAGE_SIZE = 10;
-const DAYS = [2, 3, 4, 5, 6, 7, 8].map((value) => ({
+const DAYS = DAY_COLUMNS.map((value) => ({
   value,
-  label: value === 8 ? "Chủ nhật" : `Thứ ${value}`,
+  label: `Thứ ${value}`,
 }));
 
 function errorText(error: unknown) {
@@ -61,8 +69,11 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
   const { message } = App.useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [sectionForm] = Form.useForm<SectionCreateRequest>();
+  const watchedRoomId = Form.useWatch("roomId", sectionForm);
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState("");
+  const debouncedKeyword = useDebouncedValue(keyword);
   const [subjectModalOpen, setSubjectModalOpen] = useState(false);
   const [sectionModalOpen, setSectionModalOpen] = useState(false);
   const [subjectEditor, setSubjectEditor] = useState<Subject>();
@@ -74,32 +85,37 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
     queryFn: fetchLookups,
     enabled: !isSubjects,
   });
-  const currentSemesterQuery = useQuery({
-    queryKey: ["semesters", "current"],
-    queryFn: fetchCurrentSemester,
-    enabled: !isSubjects,
-  });
-  const semesterId = currentSemesterQuery.data?.id;
 
   const subjectsQuery = useQuery({
-    queryKey: ["subjects", page, keyword],
+    queryKey: ["subjects", page, debouncedKeyword],
     enabled: isSubjects,
-    queryFn: () => fetchSubjects({ page, size: PAGE_SIZE, keyword: keyword || undefined }),
-  });
-  const sectionsQuery = useQuery({
-    queryKey: ["sections", "admin", semesterId, page, keyword],
-    enabled: !isSubjects && semesterId !== undefined,
     queryFn: () =>
-      fetchSections({
-        semesterId: semesterId!,
+      fetchSubjects({
         page,
         size: PAGE_SIZE,
-        keyword: keyword || undefined,
+        keyword: debouncedKeyword.trim() || undefined,
+      }),
+  });
+  const sectionsQuery = useQuery({
+    queryKey: ["sections", "admin", page, debouncedKeyword],
+    enabled: !isSubjects,
+    staleTime: 0,
+    queryFn: () =>
+      fetchSections({
+        page,
+        size: PAGE_SIZE,
+        keyword: debouncedKeyword.trim() || undefined,
       }),
   });
   const query = isSubjects ? subjectsQuery : sectionsQuery;
+
   const onSuccess = async (label: string) => {
-    await queryClient.invalidateQueries({ queryKey: [isSubjects ? "subjects" : "sections"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["subjects"] }),
+      queryClient.invalidateQueries({ queryKey: ["sections"] }),
+      queryClient.invalidateQueries({ queryKey: ["catalog", "lookups"] }),
+      queryClient.invalidateQueries({ queryKey: ["tuition"] }),
+    ]);
     setSubjectModalOpen(false);
     setSectionModalOpen(false);
     message.success(label);
@@ -142,6 +158,10 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
     sectionCreateMutation.isPending ||
     sectionUpdateMutation.isPending;
 
+  const selectedRoomCapacity = lookupsQuery.data?.rooms.find(
+    (room) => room.id === (watchedRoomId ?? sectionEditor?.room.id),
+  )?.capacity;
+
   const subjectColumns: ColumnsType<Subject> = [
     {
       title: "Mã môn",
@@ -153,7 +173,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
     { title: "Tên môn học", dataIndex: "name", key: "name" },
     { title: "Tín chỉ", dataIndex: "credits", key: "credits", width: 90, align: "center" },
     {
-      title: "Lớp đã mở",
+      title: "Số lớp mở",
       dataIndex: "sectionCount",
       key: "sectionCount",
       width: 110,
@@ -191,6 +211,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
       ),
     },
   ];
+
   const sectionColumns: ColumnsType<Section> = [
     {
       title: "Mã lớp",
@@ -215,7 +236,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
       title: "Lịch",
       key: "schedule",
       render: (_, row) =>
-        `Thứ ${row.dayOfWeek} · Tiết ${row.startPeriod}-${row.endPeriod} · Tuần ${row.startWeek}-${row.endWeek}`,
+        `Thứ ${row.dayOfWeek} · Tiết ${row.startPeriod}-${row.endPeriod} · Tuần ${formatWeeks(row.startWeek, row.endWeek, row.weekType)}`,
     },
     {
       title: "Sĩ số",
@@ -226,10 +247,11 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
     {
       title: "Thao tác",
       key: "actions",
-      width: 340,
+      width: 260,
       render: (_, row) => (
-        <Space wrap>
+        <Space size={2} wrap={false}>
           <Button
+            type="text"
             size="small"
             icon={<TeamOutlined />}
             onClick={() => navigate(`/app/sections/${row.id}/students`)}
@@ -237,6 +259,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
             Danh sách SV
           </Button>
           <Button
+            type="text"
             size="small"
             onClick={() => {
               setSectionEditor(row);
@@ -245,21 +268,22 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
           >
             Sửa
           </Button>
-          <Button size="small" onClick={() => setGradeConfigSection(row)}>
-            Cấu hình điểm
+          <Button type="text" size="small" onClick={() => setGradeConfigSection(row)}>
+            Cột điểm
           </Button>
           <Popconfirm
             title="Xóa lớp học phần?"
             description={
               row.currentEnrollment
-                ? "Lớp đã có đăng ký nên backend có thể từ chối thao tác này."
-                : undefined
+                ? `Lớp có ${row.currentEnrollment} sinh viên. Xóa lớp sẽ xóa đăng ký, điểm danh, điểm và cập nhật lại học phí.`
+                : "Xóa lớp học phần này?"
             }
-            okText="Xóa"
+            okText="Xóa lớp"
+            okButtonProps={{ danger: true }}
             cancelText="Hủy"
             onConfirm={() => sectionDeleteMutation.mutateAsync(row.id)}
           >
-            <Button danger size="small">
+            <Button type="text" danger size="small">
               Xóa
             </Button>
           </Popconfirm>
@@ -272,7 +296,6 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
     ? {
         sectionCode: sectionEditor.sectionCode,
         subjectId: sectionEditor.subject.id,
-        semesterId: sectionEditor.semester.id,
         lecturerId: sectionEditor.lecturer.id,
         roomId: sectionEditor.room.id,
         dayOfWeek: sectionEditor.dayOfWeek,
@@ -280,9 +303,14 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
         endPeriod: sectionEditor.endPeriod,
         startWeek: sectionEditor.startWeek,
         endWeek: sectionEditor.endWeek,
+        weekType: sectionEditor.weekType,
         maxCapacity: sectionEditor.maxCapacity,
       }
-    : { semesterId };
+    : {
+        startWeek: 1,
+        endWeek: DEFAULT_NUM_WEEKS,
+        weekType: "ALL",
+      };
 
   return (
     <div className="admin-catalog-page">
@@ -299,7 +327,13 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
           showIcon
           message="Không tải được danh mục."
           action={
-            <Button size="small" onClick={() => void query.refetch()}>
+            <Button
+              size="small"
+              onClick={() => {
+                void query.refetch();
+                if (!isSubjects) void lookupsQuery.refetch();
+              }}
+            >
               Thử lại
             </Button>
           }
@@ -307,10 +341,9 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
       )}
       <Card className="admin-catalog-table" styles={{ body: { padding: 0 } }}>
         <div className="admin-catalog-toolbar" style={{ padding: 16 }}>
-          {!isSubjects && currentSemesterQuery.data && (
+          {!isSubjects && (
             <Tag icon={<CalendarOutlined />} color="processing">
-              Học kỳ hiện tại: {currentSemesterQuery.data.semesterCode} ·{" "}
-              {currentSemesterQuery.data.name}
+              {DEFAULT_SEMESTER_LABEL}
             </Tag>
           )}
           <Input.Search
@@ -365,7 +398,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
             rowKey="id"
             columns={sectionColumns}
             dataSource={sectionsQuery.data?.items ?? []}
-            scroll={{ x: 1120 }}
+            scroll={{ x: 1050 }}
             pagination={{
               current: page,
               pageSize: PAGE_SIZE,
@@ -441,7 +474,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
       </Modal>
 
       <Modal
-        title={sectionEditor ? `Sửa lớp ${sectionEditor.sectionCode}` : "Mở lớp học phần"}
+        title={sectionEditor ? `Sửa lớp ${sectionEditor.sectionCode}` : "Mở lớp học phần (Kỳ 2026.2)"}
         open={sectionModalOpen}
         onCancel={() => setSectionModalOpen(false)}
         footer={null}
@@ -449,7 +482,8 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
         destroyOnHidden
       >
         <Form<SectionCreateRequest>
-          key={sectionEditor?.id ?? `new-section-${semesterId ?? ""}`}
+          form={sectionForm}
+          key={sectionEditor?.id ?? "new-section"}
           layout="vertical"
           initialValues={sectionInitialValues}
           onFinish={(values) => {
@@ -474,42 +508,26 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
               <Input maxLength={20} />
             </Form.Item>
           )}
-          <Space style={{ display: "flex" }} size={12}>
-            <Form.Item
-              label="Môn học"
-              name="subjectId"
-              rules={[{ required: true }]}
-              style={{ flex: 1 }}
-            >
-              <Select
-                showSearch
-                optionFilterProp="label"
-                options={(lookupsQuery.data?.subjects ?? []).map((item) => ({
-                  value: item.id,
-                  label: `${item.subjectCode} · ${item.name}`,
-                }))}
-              />
-            </Form.Item>
-            <Form.Item
-              label="Học kỳ"
-              name="semesterId"
-              rules={[{ required: true }]}
-              style={{ flex: 1 }}
-            >
-              <Select
-                disabled
-                options={(lookupsQuery.data?.semesters ?? []).map((item) => ({
-                  value: item.id,
-                  label: `${item.semesterCode} · ${item.name}`,
-                }))}
-              />
-            </Form.Item>
-          </Space>
+          <Form.Item
+            label="Môn học"
+            name="subjectId"
+            rules={[{ required: true, message: "Chọn môn học" }]}
+          >
+            <Select
+              showSearch
+              disabled={Boolean(sectionEditor && sectionEditor.currentEnrollment > 0)}
+              optionFilterProp="label"
+              options={(lookupsQuery.data?.subjects ?? []).map((item) => ({
+                value: item.id,
+                label: `${item.subjectCode} · ${item.name}`,
+              }))}
+            />
+          </Form.Item>
           <Space style={{ display: "flex" }} size={12}>
             <Form.Item
               label="Giảng viên"
               name="lecturerId"
-              rules={[{ required: true }]}
+              rules={[{ required: true, message: "Chọn giảng viên" }]}
               style={{ flex: 1 }}
             >
               <Select
@@ -524,7 +542,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
             <Form.Item
               label="Phòng học"
               name="roomId"
-              rules={[{ required: true }]}
+              rules={[{ required: true, message: "Chọn phòng học" }]}
               style={{ flex: 1 }}
             >
               <Select
@@ -532,30 +550,35 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
                 optionFilterProp="label"
                 options={(lookupsQuery.data?.rooms ?? []).map((item) => ({
                   value: item.id,
-                  label: `${item.roomCode} · ${item.capacity} chỗ`,
+                  label: `${item.roomCode} · ${item.building ?? ""} · ${item.capacity} chỗ`,
                 }))}
               />
             </Form.Item>
           </Space>
           <Space style={{ display: "flex" }} size={12}>
-            <Form.Item label="Thứ" name="dayOfWeek" rules={[{ required: true }]} style={{ flex: 1 }}>
+            <Form.Item
+              label="Thứ (Thứ 2–Thứ 7)"
+              name="dayOfWeek"
+              rules={[{ required: true }]}
+              style={{ flex: 1 }}
+            >
               <Select options={DAYS} />
             </Form.Item>
             <Form.Item
-              label="Tiết bắt đầu"
+              label="Tiết bắt đầu (1–10)"
               name="startPeriod"
               rules={[{ required: true }]}
               style={{ flex: 1 }}
             >
-              <InputNumber min={1} max={12} style={{ width: "100%" }} />
+              <InputNumber min={1} max={MAX_PERIODS_PER_DAY} style={{ width: "100%" }} />
             </Form.Item>
             <Form.Item
-              label="Tiết kết thúc"
+              label="Tiết kết thúc (1–10)"
               name="endPeriod"
               rules={[{ required: true }]}
               style={{ flex: 1 }}
             >
-              <InputNumber min={1} max={12} style={{ width: "100%" }} />
+              <InputNumber min={1} max={MAX_PERIODS_PER_DAY} style={{ width: "100%" }} />
             </Form.Item>
           </Space>
           <Space style={{ display: "flex" }} size={12}>
@@ -565,7 +588,7 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
               rules={[{ required: true }]}
               style={{ flex: 1 }}
             >
-              <InputNumber min={1} style={{ width: "100%" }} />
+              <InputNumber min={1} max={DEFAULT_NUM_WEEKS} style={{ width: "100%" }} />
             </Form.Item>
             <Form.Item
               label="Tuần kết thúc"
@@ -573,21 +596,36 @@ export default function AdminCatalogPage({ resource }: { resource: "subjects" | 
               rules={[{ required: true }]}
               style={{ flex: 1 }}
             >
-              <InputNumber min={1} style={{ width: "100%" }} />
+              <InputNumber min={1} max={DEFAULT_NUM_WEEKS} style={{ width: "100%" }} />
             </Form.Item>
             <Form.Item
-              label="Sĩ số tối đa"
-              name="maxCapacity"
+              label="Kiểu tuần học"
+              name="weekType"
               rules={[{ required: true }]}
-              style={{ flex: 1 }}
+              style={{ flex: 1.4 }}
             >
-              <InputNumber min={1} style={{ width: "100%" }} />
+              <Select options={WEEK_TYPE_OPTIONS} />
             </Form.Item>
           </Space>
+          <Form.Item
+            label={
+              selectedRoomCapacity
+                ? `Sĩ số tối đa (tối đa ${selectedRoomCapacity} chỗ theo phòng)`
+                : "Sĩ số tối đa"
+            }
+            name="maxCapacity"
+            rules={[{ required: true }]}
+          >
+            <InputNumber
+              min={Math.max(sectionEditor?.currentEnrollment ?? 0, 1)}
+              max={selectedRoomCapacity}
+              style={{ width: "100%" }}
+            />
+          </Form.Item>
           <Alert
             type="info"
             showIcon
-            message="Kiểm tra dữ liệu và xung đột được thực hiện phía máy chủ trước khi lưu."
+            message="Kiểm tra dữ liệu và xung đột lịch phòng / giảng viên được thực hiện phía máy chủ trước khi lưu."
             style={{ marginBottom: 16 }}
           />
           <Button type="primary" htmlType="submit" loading={busy} block>

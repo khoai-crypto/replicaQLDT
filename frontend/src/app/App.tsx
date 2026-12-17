@@ -19,6 +19,7 @@ import {
   Input,
   Layout,
   Menu,
+  Space,
   Spin,
   Typography,
 } from "antd";
@@ -109,10 +110,10 @@ function LoginPage() {
     <main className="login-page">
       <header className="login-topbar">
         <div className="brand-lockup">
-          <div className="brand-mark">B</div>
+          <img className="brand-mark logo-mark" src="/hust-logo.png" alt="" />
           <div>
             <strong>ĐẠI HỌC BÁCH KHOA HÀ NỘI</strong>
-            <span>QUẢN LÝ ĐÀO TẠO</span>
+            <span>HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ LỚP</span>
           </div>
         </div>
         <span className="login-top-note">CỔNG HỌC VỤ TRỰC TUYẾN</span>
@@ -120,19 +121,20 @@ function LoginPage() {
 
       <section className="login-main">
         <div className="login-context">
-          <p className="eyebrow">HỆ THỐNG ĐÀO TẠO</p>
+          <p className="eyebrow">HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ LỚP</p>
           <h1>
-            Quản lý &amp;
+            Quản lý và
             <br />
             đăng ký lớp
           </h1>
           <p className="login-description">
-            Truy cập không gian học vụ dành cho sinh viên, giảng viên và ban quản lý.
+            Truy cập không gian học vụ học kỳ 2026.2 dành cho sinh viên, giảng viên và ban quản lý.
           </p>
           <div className="context-rule" />
           <div className="context-meta">
             <span>IT3180</span>
             <span>NHÓM 20</span>
+            <span>HỌC KỲ 2026.2</span>
           </div>
         </div>
 
@@ -173,37 +175,116 @@ function LoginPage() {
       </section>
 
       <footer className="login-footer">
-        <span>HỆ THỐNG QUẢN LÝ &amp; ĐĂNG KÝ HỌC PHẦN</span>
+        <span>HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ LỚP</span>
         <span>ĐẠI HỌC BÁCH KHOA HÀ NỘI</span>
       </footer>
     </main>
   );
 }
 
-function AccessDenied() {
+function AccessDenied({ fallbackPath }: { fallbackPath?: string }) {
   const navigate = useNavigate();
+  const { logout } = useAuth();
 
   return (
-    <main className="access-denied">
+    <main className="access-denied" role="alert">
       <p className="eyebrow">403 · KHÔNG CÓ QUYỀN TRUY CẬP</p>
-      <h1>Phiên hiện tại không được phép truy cập khu vực này.</h1>
-      <Button onClick={() => navigate(-1)}>Quay lại</Button>
+      <h1>Khu vực này không dành cho tài khoản của bạn.</h1>
+      <Space>
+        <Button type="primary" onClick={() => (fallbackPath ? navigate(fallbackPath) : navigate(-1))}>
+          {fallbackPath ? "Về trang của tôi" : "Quay lại"}
+        </Button>
+        <Button
+          onClick={() => {
+            logout();
+            navigate("/login", { replace: true });
+          }}
+        >
+          Đăng xuất
+        </Button>
+      </Space>
     </main>
   );
 }
 
-function NotFoundPage() {
+function NotFoundPage({ homePath = "/login" }: { homePath?: string }) {
   const navigate = useNavigate();
 
   return (
     <main className="not-found" role="alert">
       <p className="eyebrow">404 · KHÔNG TÌM THẤY TRANG</p>
       <h1>Đường dẫn bạn truy cập không tồn tại.</h1>
-      <Button type="primary" onClick={() => navigate("/login")}>
-        Về trang đăng nhập
+      <Button type="primary" onClick={() => navigate(homePath)}>
+        {homePath === "/login" ? "Về trang đăng nhập" : "Về trang của tôi"}
       </Button>
     </main>
   );
+}
+
+function resolveProtectedRoute(
+  pathname: string,
+  role: UserRole,
+):
+  | { kind: "ok"; menuKey: string; title?: string; element: ReactNode }
+  | { kind: "forbidden" }
+  | { kind: "not_found" } {
+  const rosterMatch = pathname.match(/^\/app\/sections\/(\d+)\/students$/);
+  if (rosterMatch) {
+    if (role !== "ADMIN" && role !== "LECTURER") {
+      return { kind: "forbidden" };
+    }
+    return {
+      kind: "ok",
+      menuKey: "/app/sections",
+      title: "Danh sách sinh viên lớp",
+      element: <SectionRosterPage sectionId={Number(rosterMatch[1])} />,
+    };
+  }
+
+  switch (pathname) {
+    case "/app/sections":
+      if (role === "STUDENT") {
+        return { kind: "ok", menuKey: "/app/sections", element: <SectionCatalogPage /> };
+      }
+      if (role === "LECTURER") {
+        return { kind: "ok", menuKey: "/app/sections", element: <LecturerSectionsPage /> };
+      }
+      return {
+        kind: "ok",
+        menuKey: "/app/sections",
+        element: <AdminCatalogPage resource="sections" />,
+      };
+    case "/app/registrations":
+      return role === "STUDENT"
+        ? { kind: "ok", menuKey: "/app/registrations", element: <MyRegistrationsPage /> }
+        : { kind: "forbidden" };
+    case "/app/tuition":
+      return role === "STUDENT"
+        ? { kind: "ok", menuKey: "/app/tuition", element: <StudentTuitionPage /> }
+        : { kind: "forbidden" };
+    case "/app/timetable":
+      return role !== "ADMIN"
+        ? { kind: "ok", menuKey: "/app/timetable", element: <TimetablePage role={role} /> }
+        : { kind: "forbidden" };
+    case "/app/subjects":
+      return role === "ADMIN"
+        ? {
+            kind: "ok",
+            menuKey: "/app/subjects",
+            element: <AdminCatalogPage resource="subjects" />,
+          }
+        : { kind: "forbidden" };
+    case "/app/timetable/manage":
+      return role === "ADMIN"
+        ? { kind: "ok", menuKey: "/app/timetable/manage", element: <AdminTimetablePage /> }
+        : { kind: "forbidden" };
+    case "/app/tuition/manage":
+      return role === "ADMIN"
+        ? { kind: "ok", menuKey: "/app/tuition/manage", element: <AdminTuitionPage /> }
+        : { kind: "forbidden" };
+    default:
+      return { kind: "not_found" };
+  }
 }
 
 function ProtectedApp() {
@@ -226,44 +307,16 @@ function ProtectedApp() {
     return <Navigate to={menu[0].key} replace />;
   }
 
-  const activeItem = menu.find(
-    (item) => location.pathname === item.key || location.pathname.startsWith(`${item.key}/`),
-  );
-  if (!activeItem) {
-    return (
-      <main className="access-denied">
-        <p className="eyebrow">403 · KHÔNG CÓ QUYỀN TRUY CẬP</p>
-        <h1>Khu vực này không dành cho tài khoản của bạn.</h1>
-        <Button onClick={() => navigate(menu[0].key)}>Về trang của tôi</Button>
-      </main>
-    );
+  const resolved = resolveProtectedRoute(location.pathname, user.role);
+  if (resolved.kind === "not_found") {
+    return <NotFoundPage homePath={menu[0].key} />;
+  }
+  if (resolved.kind === "forbidden") {
+    return <AccessDenied fallbackPath={menu[0].key} />;
   }
 
-  const rosterMatch = location.pathname.match(/^\/app\/sections\/(\d+)\/students$/);
-  let pageContent: ReactNode;
-  if (rosterMatch) {
-    pageContent = <SectionRosterPage sectionId={Number(rosterMatch[1])} />;
-  } else if (user.role === "STUDENT" && location.pathname === "/app/sections") {
-    pageContent = <SectionCatalogPage />;
-  } else if (user.role === "STUDENT" && location.pathname === "/app/registrations") {
-    pageContent = <MyRegistrationsPage />;
-  } else if (user.role === "STUDENT" && location.pathname === "/app/tuition") {
-    pageContent = <StudentTuitionPage />;
-  } else if (location.pathname === "/app/timetable" && user.role !== "ADMIN") {
-    pageContent = <TimetablePage role={user.role} />;
-  } else if (user.role === "LECTURER" && location.pathname === "/app/sections") {
-    pageContent = <LecturerSectionsPage />;
-  } else if (user.role === "ADMIN" && location.pathname === "/app/timetable/manage") {
-    pageContent = <AdminTimetablePage />;
-  } else if (user.role === "ADMIN" && location.pathname === "/app/tuition/manage") {
-    pageContent = <AdminTuitionPage />;
-  } else if (user.role === "ADMIN" && location.pathname === "/app/subjects") {
-    pageContent = <AdminCatalogPage resource="subjects" />;
-  } else if (user.role === "ADMIN" && location.pathname === "/app/sections") {
-    pageContent = <AdminCatalogPage resource="sections" />;
-  } else {
-    pageContent = <Alert type="info" showIcon message="Màn hình này chưa được triển khai." />;
-  }
+  const activeItem = menu.find((item) => item.key === resolved.menuKey) ?? menu[0];
+  const pageTitle = resolved.title ?? activeItem.label;
 
   return (
     <Layout className="portal-layout">
@@ -277,19 +330,14 @@ function ProtectedApp() {
         trigger={null}
       >
         <div className="portal-brand">
-          <div className="brand-mark">B</div>
+          <img className="brand-mark logo-mark" src="/hust-logo.png" alt="" />
           {!collapsed && (
             <div className="portal-brand-text">
               <strong>ĐẠI HỌC BÁCH KHOA HÀ NỘI</strong>
-              <span>QUẢN LÝ ĐÀO TẠO</span>
+              <span>QUẢN LÝ VÀ ĐĂNG KÝ LỚP</span>
             </div>
           )}
         </div>
-        {!collapsed && (
-          <div className="nav-caption">
-            KHÔNG GIAN {roleNames[user.role].toLocaleUpperCase("vi-VN")}
-          </div>
-        )}
         <Menu
           mode="inline"
           selectedKeys={[activeItem.key]}
@@ -324,15 +372,11 @@ function ProtectedApp() {
             onClick={() => setCollapsed((value) => !value)}
             aria-label={collapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"}
           />
-          <div className="header-breadcrumb">
-            HỌC VỤ <span>/</span> {activeItem.label.toLocaleUpperCase("vi-VN")}
-          </div>
-          <div className="header-role">{roleNames[user.role]}</div>
+          <div className="header-breadcrumb">HỌC VỤ</div>
         </Header>
         <Content className="portal-content">
-          <div className="page-kicker">CỔNG QUẢN LÝ ĐÀO TẠO</div>
-          <Typography.Title level={2}>{activeItem.label}</Typography.Title>
-          <div className="module-content">{pageContent}</div>
+          <Typography.Title level={2}>{pageTitle}</Typography.Title>
+          <div className="module-content">{resolved.element}</div>
         </Content>
       </Layout>
     </Layout>
@@ -374,14 +418,18 @@ export default function App() {
       theme={{
         token: {
           colorPrimary: "#a6192e",
-          colorText: "#24282b",
-          colorTextSecondary: "#68727a",
-          colorBorder: "#e1e5e8",
+          colorText: "#202a33",
+          colorTextSecondary: "#64717c",
+          colorTextDescription: "#64717c",
+          colorBorder: "#e1e6eb",
+          colorBgLayout: "#f3f5f8",
+          colorBgContainer: "#ffffff",
           borderRadius: 8,
-          fontFamily: '"Segoe UI", Arial, "Noto Sans", sans-serif',
+          fontFamily: "var(--font-family)",
           fontSize: 14,
-          controlHeight: 38,
-          controlHeightLG: 46,
+          fontWeightStrong: 600,
+          controlHeight: 40,
+          controlHeightLG: 48,
         },
       }}
     >

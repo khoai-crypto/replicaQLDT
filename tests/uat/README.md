@@ -1,36 +1,34 @@
 # UAT end-to-end (API)
 
-`uat_api.py` là bộ UAT tự động cho 96 ca API (xác thực, phân quyền, danh mục, đăng ký lớp, thời khóa biểu, điểm danh, bảng điểm, học phí, biên lai).
+`uat_api.py` là bộ kiểm thử UAT tự động gồm **96 ca kiểm thử API** cho **Hệ thống Quản lý và Đăng ký Lớp** trên học kỳ mặc định **`2026.2`** (xác thực, phân quyền, danh mục môn/lớp, đăng ký lớp, thời khóa biểu, điểm danh, bảng điểm, học phí và biên lai PDF).
 
 ## Yêu cầu
 
-- Stack đang chạy và truy cập được API (mặc định `http://localhost:8080/api`).
-- CSDL ở **trạng thái seed chuẩn**. Script thay đổi dữ liệu (đăng ký/hủy lớp, tạo/xóa môn và lớp, thay đổi sĩ số, thanh toán, phát hành hóa đơn), vì vậy cần nạp lại seed trước mỗi lần chạy.
-- Python có `httpx` (khuyến nghị dùng `backend/.venv`).
+- Hệ thống đang chạy và truy cập được API (mặc định `http://localhost:8080/api`).
+- CSDL ở **trạng thái seed chuẩn (`db/seed/seed.sql`, 14 bảng)**. Script sẽ tạo/sửa/xóa môn và lớp, đăng ký/hủy lớp, điểm danh, nhập điểm, phát hành hóa đơn và thanh toán học phí, nên cần nạp lại `schema.sql` + `seed.sql` trước mỗi lần chạy.
+- Môi trường Python có cài `httpx` (khuyến nghị dùng `backend/.venv`).
 
-## Chạy
+## Chạy trên Windows PowerShell
 
-```bash
-cd /home/trang/QLDT
-backend/.venv/bin/python tests/uat/uat_api.py
+```powershell
+$env:QLDT_UAT_BASE_URL="http://localhost:8080/api"
+python tests/uat/uat_api.py
 ```
 
-Biến môi trường:
+Biến môi trường hỗ trợ:
 
-- `QLDT_UAT_BASE_URL`: URL gốc API (mặc định `http://localhost:8080/api`).
-- `QLDT_UAT_RESULTS`: đường dẫn file kết quả JSON (mặc định `tests/uat/uat_results.json`).
+- `QLDT_UAT_BASE_URL` (hoặc `UAT_BASE`): URL gốc API (mặc định `http://localhost:8080/api`).
+- `QLDT_UAT_RESULTS`: đường dẫn lưu file kết quả JSON (mặc định `tests/uat/uat_results.json`).
 
-Script in kết quả từng ca, tổng hợp PASS/FAIL, ghi JSON và thoát `0` khi tất cả đạt.
+Script in kết quả từng ca, tổng hợp PASS/FAIL, ghi file JSON và thoát với mã `0` khi toàn bộ đạt.
 
-## Sau khi chạy
+## Khôi phục dữ liệu sạch trước/sau khi chạy
 
-Muốn chạy lại hoặc khôi phục dữ liệu kiểm thử, nạp lại schema/seed:
-
-```bash
+```powershell
 docker compose up -d db
 docker compose cp db/schema.sql db:/tmp/schema.sql
 docker compose cp db/seed/seed.sql db:/tmp/seed.sql
-docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot < /tmp/schema.sql'
-docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot qldt < /tmp/seed.sql'
-docker compose exec backend alembic stamp head
+docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --default-character-set=utf8mb4 -e "source /tmp/schema.sql"'
+docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --default-character-set=utf8mb4 qldt -e "source /tmp/seed.sql"'
+docker compose exec -T backend alembic stamp head
 ```

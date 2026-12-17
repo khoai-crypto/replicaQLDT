@@ -10,26 +10,21 @@ import type {
   TuitionInvoice,
   TuitionRate,
   TuitionRateCreateRequest,
+  TuitionRateOptions,
   TuitionRateUpdateRequest,
   TuitionSummary,
 } from "../../shared/api/api-types";
 
-export async function fetchMyTuition(semesterId?: number): Promise<TuitionInvoice> {
-  return (
-    await api.get<TuitionInvoice>("/tuition/me", {
-      params: semesterId ? { semesterId } : undefined,
-    })
-  ).data;
+export async function fetchMyTuition(): Promise<TuitionInvoice> {
+  return (await api.get<TuitionInvoice>("/tuition/me")).data;
 }
 
 export async function submitTuitionPayment(request: PaymentCreateRequest): Promise<Receipt> {
   return (await api.post<Receipt>("/tuition/me/payments", request)).data;
 }
 
-export async function fetchMyReceipts(semesterId?: number): Promise<Receipt[]> {
-  const response = await api.get<ItemList<Receipt>>("/receipts/me", {
-    params: semesterId ? { semesterId } : undefined,
-  });
+export async function fetchMyReceipts(): Promise<Receipt[]> {
+  const response = await api.get<ItemList<Receipt>>("/receipts/me");
   return requireItems<Receipt>(response.data);
 }
 
@@ -51,11 +46,13 @@ export async function downloadReceiptPdf(receiptId: number, receiptNo: string): 
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export async function fetchTuitionRates(semesterId?: number): Promise<TuitionRate[]> {
-  const response = await api.get<ItemList<TuitionRate>>("/admin/tuition-rates", {
-    params: semesterId ? { semesterId } : undefined,
-  });
+export async function fetchTuitionRates(): Promise<TuitionRate[]> {
+  const response = await api.get<ItemList<TuitionRate>>("/admin/tuition-rates");
   return requireItems<TuitionRate>(response.data);
+}
+
+export async function fetchTuitionRateOptions(): Promise<TuitionRateOptions> {
+  return (await api.get<TuitionRateOptions>("/admin/tuition-rates/options")).data;
 }
 
 export async function createTuitionRate(request: TuitionRateCreateRequest): Promise<TuitionRate> {
@@ -74,13 +71,12 @@ export async function deleteTuitionRate(rateId: number): Promise<void> {
 }
 
 export async function generateTuitionInvoices(
-  request: InvoiceGenerateRequest,
+  request: InvoiceGenerateRequest = {},
 ): Promise<InvoiceGenerateResult> {
   return (await api.post<InvoiceGenerateResult>("/admin/tuition/invoices/generate", request)).data;
 }
 
 export async function fetchAdminTuitionInvoices(params: {
-  semesterId: number;
   status?: InvoiceStatus;
   studentCode?: string;
   page?: number;
@@ -89,10 +85,6 @@ export async function fetchAdminTuitionInvoices(params: {
   return (await api.get<Page<TuitionInvoice>>("/admin/tuition/invoices", { params })).data;
 }
 
-export async function fetchTuitionSummary(semesterId: number): Promise<TuitionSummary> {
-  return (
-    await api.get<TuitionSummary>("/admin/tuition/reports/summary", {
-      params: { semesterId },
-    })
-  ).data;
+export async function fetchTuitionSummary(): Promise<TuitionSummary> {
+  return (await api.get<TuitionSummary>("/admin/tuition/reports/summary")).data;
 }

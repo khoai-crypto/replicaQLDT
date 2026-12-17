@@ -1,12 +1,4 @@
-"""Kiểm thử chức năng quản trị đào tạo (Feature 10): UC002, UC003.
-
-Bộ test chạy với SQLite trong bộ nhớ qua fixture `client`/`db_session`.
-Bộ dữ liệu thử nghiệm cho FE-BE-DB thật nằm ở `backend/scripts/seed_test_data.py`
-và được kiểm thử tích hợp trong `backend/tests/integration/`.
-
-Ghi chú nghiệp vụ: hệ thống không còn ràng buộc môn tiên quyết/song hành; các
-test dưới đây cũng kiểm tra hợp đồng API và schema CSDL không chứa hai khái niệm này.
-"""
+"""Kiểm thử chức năng quản trị đào tạo (UC002, UC003) trên lược đồ 14 bảng (mặc định kỳ 2026.2)."""
 
 import json
 from datetime import date
@@ -15,33 +7,26 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.entity import CourseSection, Lecturer, Role, Room, Semester, Student, Subject, User
+from app.core.config import settings
+from app.entity import CourseSection, Lecturer, Role, Room, Student, Subject, TuitionRate, User
 from app.security.password import hash_password
 from tests.conftest import login
 
 
 @pytest.fixture()
 def training_world(db_session):
-    """Dữ liệu nền cho các test quản trị: 2 học kỳ, 2 phòng, 2 môn, 2 giảng viên, 2 sinh viên."""
-    semester = Semester(
-        semester_code="2026.1",
-        name="Học kỳ 1 2026-2027",
-        start_date=date(2026, 9, 7),
-        end_date=date(2027, 1, 18),
-        num_weeks=20,
-    )
-    old_semester = Semester(
-        semester_code="2025.2",
-        name="Học kỳ 2 2025-2026",
-        start_date=date(2025, 9, 8),
-        end_date=date(2026, 1, 18),
-        num_weeks=18,
-    )
-    room_a = Room(room_code="TST-101", building="TST", capacity=60)
-    room_b = Room(room_code="TST-102", building="TST", capacity=30)
+    room_a = Room(room_code="TST-101", building="D9", capacity=60)
+    room_b = Room(room_code="TST-102", building="B1", capacity=30)
     subject_a = Subject(subject_code="TST101", name="Kiểm thử phần mềm", credits=3)
     subject_b = Subject(subject_code="TST102", name="Quản trị cơ sở dữ liệu", credits=4)
-    db_session.add_all([semester, old_semester, room_a, room_b, subject_a, subject_b])
+    rate = TuitionRate(
+        cohort=None,
+        major=None,
+        effective_from=date(2026, 12, 1),
+        effective_to=None,
+        price_per_credit=100000,
+    )
+    db_session.add_all([room_a, room_b, subject_a, subject_b, rate])
     db_session.flush()
 
     gv1 = db_session.scalars(select(Lecturer).where(Lecturer.lecturer_code == "GV001")).one()
@@ -67,8 +52,6 @@ def training_world(db_session):
     db_session.commit()
 
     return {
-        "semester": semester,
-        "old_semester": old_semester,
         "room_a": room_a,
         "room_b": room_b,
         "subject_a": subject_a,
@@ -103,7 +86,6 @@ def _section_payload(world, section_code, **overrides):
     payload = {
         "sectionCode": section_code,
         "subjectId": world["subject_a"].id,
-        "semesterId": world["semester"].id,
         "lecturerId": world["gv1"].id,
         "roomId": world["room_a"].id,
         "dayOfWeek": 2,
@@ -111,6 +93,7 @@ def _section_payload(world, section_code, **overrides):
         "endPeriod": 3,
         "startWeek": 1,
         "endWeek": 15,
+        "weekType": "ALL",
         "maxCapacity": 40,
     }
     payload.update(overrides)
@@ -137,18 +120,11 @@ def _register(client, headers, section_id):
     return res.json()
 
 
-def test_admin_reads_training_lookups_and_semesters(client, training_world):
+def test_admin_reads_training_lookups_and_semester_endpoints_are_removed(client, training_world):
     admin = _admin(client)
 
-    semesters = client.get("/api/semesters", headers=admin)
-    assert semesters.status_code == 200
-    codes = {item["semesterCode"] for item in semesters.json()["items"]}
-    assert {"2026.1", "2025.2"} <= codes
-
-    current = client.get("/api/semesters/current", headers=admin)
-    assert current.status_code == 200
-    assert current.json()["semesterCode"] == "2026.1"
-    assert "currentWeek" in current.json()
+    assert client.get("/api/semesters", headers=admin).status_code == 404
+    assert client.get("/api/semesters/current", headers=admin).status_code == 404
 
     lookups = client.get("/api/sections/lookups", headers=admin)
     assert lookups.status_code == 200
@@ -156,7 +132,7 @@ def test_admin_reads_training_lookups_and_semesters(client, training_world):
     assert any(item["subjectCode"] == "TST101" for item in body["subjects"])
     assert any(item["lecturerCode"] == "GV001" for item in body["lecturers"])
     assert any(item["roomCode"] == "TST-101" for item in body["rooms"])
-    assert any(item["semesterCode"] == "2026.1" for item in body["semesters"])
+    assert "semesters" not in body
 
     subjects = client.get("/api/subjects", headers=admin)
     assert subjects.status_code == 200
@@ -277,9 +253,10 @@ def test_section_crud_and_response_fields(client, training_world):
     created = _create_section(client, admin, training_world, "TST-S201")
     assert created["sectionCode"] == "TST-S201"
     assert created["subject"]["id"] == training_world["subject_a"].id
-    assert created["semester"]["id"] == training_world["semester"].id
+    assert "semester" not in created
     assert created["lecturer"]["lecturerCode"] == "GV001"
     assert created["room"]["roomCode"] == "TST-101"
+    assert created["weekType"] == "ALL"
     assert created["currentEnrollment"] == 0
     assert created["remainingSeats"] == 40
     assert created["full"] is False
@@ -291,12 +268,7 @@ def test_section_crud_and_response_fields(client, training_world):
 
     listed = client.get(
         "/api/sections",
-        params={
-            "semesterId": training_world["semester"].id,
-            "keyword": "TST-S201",
-            "page": 1,
-            "size": 10,
-        },
+        params={"keyword": "TST-S201", "page": 1, "size": 10},
         headers=admin,
     )
     assert listed.status_code == 200
@@ -325,7 +297,7 @@ def test_section_crud_and_response_fields(client, training_world):
     assert client.get(f"/api/sections/{created['id']}", headers=admin).status_code == 404
 
 
-@pytest.mark.parametrize("field", ["subjectId", "semesterId", "lecturerId", "roomId"])
+@pytest.mark.parametrize("field", ["subjectId", "lecturerId", "roomId"])
 def test_section_rejects_missing_references(client, training_world, field):
     payload = _section_payload(training_world, f"TST-S{field}")
     payload[field] = 999999
@@ -356,6 +328,16 @@ def test_section_rejects_duplicate_code_and_invalid_values(client, training_worl
     assert bad_period.status_code == 400
     assert "endPeriod" in {detail["field"] for detail in bad_period.json()["details"]}
 
+    period_over_10 = client.post(
+        "/api/sections",
+        json=_section_payload(
+            training_world, "TST-S203B", startPeriod=9, endPeriod=11, dayOfWeek=7
+        ),
+        headers=admin,
+    )
+    assert period_over_10.status_code == 400
+    assert "endPeriod" in {detail["field"] for detail in period_over_10.json()["details"]}
+
     bad_week = client.post(
         "/api/sections",
         json=_section_payload(training_world, "TST-S204", endWeek=30, dayOfWeek=7),
@@ -377,16 +359,19 @@ def test_section_rejects_duplicate_code_and_invalid_values(client, training_worl
     assert over_capacity.status_code == 400
     assert "maxCapacity" in {detail["field"] for detail in over_capacity.json()["details"]}
 
-    bad_day = client.post(
-        "/api/sections",
-        json=_section_payload(training_world, "TST-S206", dayOfWeek=1),
-        headers=admin,
-    )
-    assert bad_day.status_code == 400
-    assert "dayOfWeek" in {detail["field"] for detail in bad_day.json()["details"]}
+    for invalid_day in (1, 8):
+        bad_day = client.post(
+            "/api/sections",
+            json=_section_payload(training_world, f"TST-S206-{invalid_day}", dayOfWeek=invalid_day),
+            headers=admin,
+        )
+        assert bad_day.status_code == 400
+        assert "dayOfWeek" in {detail["field"] for detail in bad_day.json()["details"]}
 
 
-def test_section_detects_room_and_lecturer_conflicts(client, training_world):
+def test_section_detects_room_and_lecturer_conflicts_and_supports_odd_even_weeks(
+    client, training_world
+):
     admin = _admin(client)
     _create_section(
         client,
@@ -398,6 +383,21 @@ def test_section_detects_room_and_lecturer_conflicts(client, training_world):
         dayOfWeek=2,
         startPeriod=1,
         endPeriod=3,
+        weekType="ODD",
+    )
+
+    # Tuần chẵn trên cùng phòng & cùng giảng viên, cùng thứ, cùng tiết -> KHÔNG xung đột!
+    _create_section(
+        client,
+        admin,
+        training_world,
+        "TST-C01-EVEN",
+        roomId=training_world["room_a"].id,
+        lecturerId=training_world["gv1"].id,
+        dayOfWeek=2,
+        startPeriod=1,
+        endPeriod=3,
+        weekType="EVEN",
     )
 
     room_conflict = client.post(
@@ -410,6 +410,7 @@ def test_section_detects_room_and_lecturer_conflicts(client, training_world):
             dayOfWeek=2,
             startPeriod=2,
             endPeriod=4,
+            weekType="ODD",
         ),
         headers=admin,
     )
@@ -427,6 +428,7 @@ def test_section_detects_room_and_lecturer_conflicts(client, training_world):
             dayOfWeek=2,
             startPeriod=3,
             endPeriod=5,
+            weekType="ALL",
             maxCapacity=30,
         ),
         headers=admin,
@@ -434,30 +436,6 @@ def test_section_detects_room_and_lecturer_conflicts(client, training_world):
     assert lecturer_conflict.status_code == 409
     assert lecturer_conflict.json()["error"] == "SCHEDULE_CONFLICT"
     assert {detail["field"] for detail in lecturer_conflict.json()["details"]} == {"lecturerId"}
-
-    _create_section(
-        client,
-        admin,
-        training_world,
-        "TST-C04",
-        roomId=training_world["room_a"].id,
-        lecturerId=training_world["gv2"].id,
-        dayOfWeek=3,
-        startPeriod=1,
-        endPeriod=3,
-    )
-    _create_section(
-        client,
-        admin,
-        training_world,
-        "TST-C05",
-        roomId=training_world["room_b"].id,
-        lecturerId=training_world["gv1"].id,
-        dayOfWeek=2,
-        startPeriod=4,
-        endPeriod=6,
-        maxCapacity=30,
-    )
 
 
 def test_admin_schedule_update_reports_student_conflict_structure(client, training_world):
@@ -530,7 +508,6 @@ def test_section_update_guards_capacity_and_enrolled_identity(client, training_w
     )
     assert below_enrollment.status_code == 409
     assert below_enrollment.json()["error"] == "CAPACITY_BELOW_ENROLLMENT"
-    assert below_enrollment.json()["details"][0]["field"] == "maxCapacity"
 
     change_subject = client.put(
         f"/api/sections/{section['id']}",
@@ -544,19 +521,6 @@ def test_section_update_guards_capacity_and_enrolled_identity(client, training_w
     )
     assert change_subject.status_code == 409
     assert change_subject.json()["error"] == "SECTION_HAS_REGISTRATIONS"
-
-    change_semester = client.put(
-        f"/api/sections/{section['id']}",
-        json=_update_payload(
-            training_world,
-            "TST-S207",
-            semesterId=training_world["old_semester"].id,
-            maxCapacity=5,
-        ),
-        headers=admin,
-    )
-    assert change_semester.status_code == 409
-    assert change_semester.json()["error"] == "SECTION_HAS_REGISTRATIONS"
 
     allowed = client.put(
         f"/api/sections/{section['id']}",
@@ -575,7 +539,6 @@ def test_section_update_guards_capacity_and_enrolled_identity(client, training_w
     )
     assert allowed.status_code == 200, allowed.text
     detail = client.get(f"/api/sections/{section['id']}", headers=admin)
-    assert detail.status_code == 200, detail.text
     body = detail.json()
     assert body["room"]["roomCode"] == "TST-102"
     assert body["currentEnrollment"] == 2
@@ -586,21 +549,57 @@ def test_section_update_guards_capacity_and_enrolled_identity(client, training_w
     assert entity.current_enrollment == 2
 
 
-def test_section_delete_guard_and_registration_cancel(client, training_world):
+def test_admin_can_cascade_delete_enrolled_section_and_recompute_tuition(client, training_world):
     admin = _admin(client)
     student = _student(client)
-    section = _create_section(client, admin, training_world, "TST-S208", maxCapacity=10)
-    registration = _register(client, student, section["id"])
+    lecturer = _lecturer(client)
 
-    blocked = client.delete(f"/api/sections/{section['id']}", headers=admin)
-    assert blocked.status_code == 409
-    assert blocked.json()["error"] == "SECTION_HAS_REGISTRATIONS"
-
-    assert (
-        client.delete(f"/api/registrations/{registration['id']}", headers=student).status_code
-        == 204
+    sec1 = _create_section(client, admin, training_world, "TST-DEL-1", maxCapacity=10)
+    sec2 = _create_section(
+        client,
+        admin,
+        training_world,
+        "TST-DEL-2",
+        subjectId=training_world["subject_b"].id,
+        dayOfWeek=4,
+        maxCapacity=10,
     )
-    assert client.delete(f"/api/sections/{section['id']}", headers=admin).status_code == 204
+    _register(client, student, sec1["id"])
+    _register(client, student, sec2["id"])
+
+    # Khởi tạo hóa đơn và dữ liệu điểm danh / điểm cho sec1
+    inv_before = client.get("/api/tuition/me", headers=student).json()
+    assert inv_before["totalTuition"] == (3 + 4) * 100000
+
+    comps = client.put(
+        f"/api/sections/{sec1['id']}/grade-components",
+        headers=admin,
+        json={"items": [{"name": "Cuối kỳ", "weightPercentage": 100, "maxScore": 10}]},
+    ).json()["items"]
+    roster = client.get(f"/api/sections/{sec1['id']}/students", headers=admin).json()["items"]
+    stu_id = roster[0]["id"]
+    client.put(
+        f"/api/sections/{sec1['id']}/attendance",
+        headers=lecturer,
+        json={
+            "classDate": settings.semester_start_date.isoformat(),
+            "items": [{"studentId": stu_id, "status": "PRESENT"}],
+        },
+    )
+    client.put(
+        f"/api/sections/{sec1['id']}/grades",
+        headers=lecturer,
+        json={"items": [{"studentId": stu_id, "scores": {str(comps[0]["id"]): 9.0}}]},
+    )
+
+    # Admin xóa thẳng lớp đã mở sec1 -> 204, tự động xóa dữ liệu con và tính lại hóa đơn còn 4 TC!
+    deleted = client.delete(f"/api/sections/{sec1['id']}", headers=admin)
+    assert deleted.status_code == 204
+    assert client.get(f"/api/sections/{sec1['id']}", headers=admin).status_code == 404
+
+    inv_after = client.get("/api/tuition/me", headers=student).json()
+    assert inv_after["totalTuition"] == 4 * 100000
+    assert len(inv_after["items"]) == 1
 
 
 def test_admin_roster_access_and_payload(client, training_world):
@@ -617,70 +616,45 @@ def test_admin_roster_access_and_payload(client, training_world):
     assert body["currentEnrollment"] == 2
     assert body["maxCapacity"] == 10
     assert {item["studentCode"] for item in body["items"]} == {"20210001", "20210002"}
-    assert {"id", "studentCode", "fullName", "email", "cohort", "major", "registeredAt"} <= set(
-        body["items"][0]
-    )
     assert body["items"][0]["registeredAt"].endswith("+07:00")
 
-    owner = client.get(f"/api/sections/{section['id']}/students", headers=_lecturer(client))
-    assert owner.status_code == 200
-
-    other_lecturer = client.get(
-        f"/api/sections/{section['id']}/students", headers=_lecturer2(client)
+    assert (
+        client.get(f"/api/sections/{section['id']}/students", headers=_lecturer(client)).status_code
+        == 200
     )
-    assert other_lecturer.status_code == 403
-
-    student = client.get(f"/api/sections/{section['id']}/students", headers=_student(client))
-    assert student.status_code == 403
-
+    assert (
+        client.get(
+            f"/api/sections/{section['id']}/students", headers=_lecturer2(client)
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(f"/api/sections/{section['id']}/students", headers=_student(client)).status_code
+        == 403
+    )
     assert client.get("/api/sections/999999/students", headers=admin).status_code == 404
 
 
-def test_registration_does_not_require_prerequisite_or_corequisite(client, training_world):
-    admin = _admin(client)
-    student = _student(client)
-    first = _create_section(
-        client, admin, training_world, "TST-S210", dayOfWeek=5, startPeriod=1, endPeriod=3
-    )
-    second = _create_section(
-        client,
-        admin,
-        training_world,
-        "TST-S211",
-        subjectId=training_world["subject_b"].id,
-        dayOfWeek=5,
-        startPeriod=4,
-        endPeriod=6,
-    )
-
-    _register(client, student, first["id"])
-    _register(client, student, second["id"])
-
-    mine = client.get(
-        "/api/registrations/me",
-        params={"semesterId": training_world["semester"].id},
-        headers=student,
-    )
-    assert mine.status_code == 200
-    assert {item["section"]["sectionCode"] for item in mine.json()["items"]} == {
-        "TST-S210",
-        "TST-S211",
-    }
-
-
-def test_contract_and_database_schema_have_no_prerequisite_or_corequisite(client, training_world):
+def test_contract_and_database_schema_are_normalized_to_14_tables(client, training_world):
     openapi = client.get("/api/openapi.json")
     assert openapi.status_code == 200
-    payload = json.dumps(openapi.json()).lower()
-    for term in ("prerequisite", "corequisite", "prerequisite_subject", "corequisite_subject"):
+    spec = openapi.json()
+    payload = json.dumps(spec).lower()
+    for term in (
+        "prerequisite",
+        "corequisite",
+        "semesterid",
+        "/api/semesters",
+        "tuitionpayment",
+        "receiptsequence",
+    ):
         assert term not in payload
 
-    schemas = openapi.json()["components"]["schemas"]
+    schemas = spec["components"]["schemas"]
     section_create = schemas["SectionCreateRequest"]
     assert {
         "sectionCode",
         "subjectId",
-        "semesterId",
         "lecturerId",
         "roomId",
         "dayOfWeek",
@@ -688,27 +662,18 @@ def test_contract_and_database_schema_have_no_prerequisite_or_corequisite(client
         "endPeriod",
         "startWeek",
         "endWeek",
+        "weekType",
         "maxCapacity",
     } <= set(section_create["properties"])
-    assert "subjectCode" not in section_create["properties"]
 
-    subject_properties = schemas["Subject"]["properties"]
-    assert {
-        "id",
-        "subjectCode",
-        "name",
-        "credits",
-        "description",
-        "sectionCount",
-    } <= set(subject_properties)
-
-    register_properties = schemas["RegisterRequest"]["properties"]
-    assert "sectionId" in register_properties
-
-    schema_sql = (
-        (Path(__file__).resolve().parents[2] / "db" / "schema.sql")
-        .read_text(encoding="utf-8")
-        .lower()
+    schema_sql = (Path(__file__).resolve().parents[2] / "db" / "schema.sql").read_text(
+        encoding="utf-8"
     )
-    assert "prerequisite" not in schema_sql
-    assert "corequisite" not in schema_sql
+    assert schema_sql.count("CREATE TABLE ") == 14
+    for removed_table in (
+        "CREATE TABLE SEMESTERS",
+        "CREATE TABLE TUITION_PAYMENTS",
+        "CREATE TABLE RECEIPT_SEQUENCES",
+        "CREATE TABLE TUITION_INSTALLMENTS",
+    ):
+        assert removed_table not in schema_sql

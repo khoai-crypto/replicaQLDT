@@ -16,7 +16,7 @@
 - Stack: React 19 + TypeScript + Ant Design 5 (frontend), FastAPI + SQLAlchemy 2 + Alembic (backend), MySQL 8.4, Nginx gateway.
 - Cổng: gateway `8080`, MySQL host `3308` (container `3306`).
 - Dữ liệu seed: 1019 người dùng, 1000 sinh viên, 18 giảng viên, 100 môn học, 400 lớp học phần, 30 phòng, 1 học kỳ.
-- Đơn giá học phí: 450.000 ₫/TCHP (mặc định) và 500.000 ₫/TCHP (CNTT K66).
+- Đơn giá học phí: 450.000 ₫/TCHP (mặc định) và 500.000 ₫/TCHP (Công nghệ dữ liệu K66).
 - Tài khoản kiểm thử:
   - ADMIN: `admin/admin`
   - Giảng viên: `gv001..gv018/123456`

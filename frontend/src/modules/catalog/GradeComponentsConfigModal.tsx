@@ -49,7 +49,10 @@ export default function GradeComponentsConfigModal({
     mutationFn: (values: GradeComponentsForm) =>
       updateGradeComponents(section.id, { items: values.items }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["gradebook", section.id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["grade-components", section.id] }),
+        queryClient.invalidateQueries({ queryKey: ["gradebook", section.id] }),
+      ]);
       message.success("Đã lưu cấu hình điểm cho lớp học phần.");
       onClose();
     },
@@ -59,7 +62,7 @@ export default function GradeComponentsConfigModal({
 
   return (
     <Modal
-      title={`Cấu hình điểm · ${section.sectionCode} · ${section.semester.semesterCode}`}
+      title={`Cột điểm · ${section.sectionCode}`}
       open
       onCancel={onClose}
       onOk={() => form.submit()}
@@ -68,13 +71,21 @@ export default function GradeComponentsConfigModal({
       confirmLoading={saveMutation.isPending}
       destroyOnHidden
     >
-      {componentsQuery.isLoading && <div className="feature-loading"><Spin /></div>}
+      {componentsQuery.isLoading && (
+        <div className="feature-loading">
+          <Spin />
+        </div>
+      )}
       {componentsQuery.isError && (
         <Alert
           type="error"
           showIcon
           message="Không tải được cấu hình điểm."
-          action={<Button size="small" onClick={() => void componentsQuery.refetch()}>Thử lại</Button>}
+          action={
+            <Button size="small" onClick={() => void componentsQuery.refetch()}>
+              Thử lại
+            </Button>
+          }
         />
       )}
       {errorBody && (
@@ -84,7 +95,7 @@ export default function GradeComponentsConfigModal({
           message={
             errorBody.error === "GRADE_COMPONENTS_LOCKED"
               ? "Không thể đổi cấu trúc vì lớp đã có điểm."
-              : errorBody.details.map((item) => item.message).filter(Boolean).join("; ") ||
+              : errorBody.details?.map((item) => item.message).filter(Boolean).join("; ") ||
                 errorBody.message
           }
           style={{ marginBottom: 16 }}
@@ -122,12 +133,20 @@ export default function GradeComponentsConfigModal({
                     >
                       <InputNumber min={0.01} max={100} precision={2} />
                     </Form.Item>
-                    <Button danger onClick={() => remove(field.name)} style={{ marginTop: 30 }}>
+                    <Button
+                      danger
+                      disabled={fields.length <= 1}
+                      onClick={() => remove(field.name)}
+                      style={{ marginTop: 30 }}
+                    >
                       Xóa
                     </Button>
                   </Space>
                 ))}
-                <Button onClick={() => add({ name: "", weightPercentage: 0, maxScore: 10 })}>
+                <Button
+                  disabled={fields.length >= 10}
+                  onClick={() => add({ name: "", weightPercentage: 0, maxScore: 10 })}
+                >
                   Thêm cột điểm
                 </Button>
               </>

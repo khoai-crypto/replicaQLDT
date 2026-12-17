@@ -4,7 +4,7 @@ camelCase, danh sách luôn nằm trong `items`, ngày giờ có +07:00."""
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import Annotated, Generic, TypeVar
+from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -32,9 +32,21 @@ VNDateTime = Annotated[datetime, AfterValidator(to_vn)]
 T = TypeVar("T")
 
 
+class ConflictSpan(CamelModel):
+    start: int
+    end: int
+
+
 class FieldError(CamelModel):
     field: str
     message: str
+    type: Literal["STUDENT", "LECTURER", "ROOM"] | None = None
+    section_a: str | None = None
+    section_b: str | None = None
+    student_code: str | None = None
+    day_of_week: int | None = None
+    periods: ConflictSpan | None = None
+    weeks: ConflictSpan | None = None
 
 
 class ErrorResponse(CamelModel):

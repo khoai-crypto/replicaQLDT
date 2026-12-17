@@ -15,8 +15,7 @@ from app.repository.registration.registration_repository import RegistrationRepo
 
 
 class RegistrationService:
-    """UC005 (đăng ký lớp), UC006 (hủy đăng ký). Mỗi thao tác ghi là MỘT giao dịch: db.commit() ở cuối,
-    lỗi nghiệp vụ -> ném AppError (get_db sẽ rollback)."""
+    """UC005 (đăng ký lớp), UC006 (hủy đăng ký) trong học kỳ mặc định 2026.2."""
 
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -25,28 +24,21 @@ class RegistrationService:
         self.registrations = RegistrationRepository(db)
         self.academic_records = AcademicRecordsRepository(db)
 
-    def _sync_tuition_invoice_after_change(self, student_id: int, semester_id: int) -> None:
-        from app.repository.catalog.semester_repository import SemesterRepository
+    def _sync_tuition_invoice_after_change(self, student_id: int) -> None:
         from app.repository.tuition.tuition_repository import TuitionRepository
 
         tuition_repo = TuitionRepository(self.db)
-        inv = tuition_repo.get_invoice_by_student_semester_for_update(student_id, semester_id)
+        inv = tuition_repo.get_invoice_by_student_for_update(student_id)
         if inv is not None:
             if inv.amount_paid == 0:
-                rates = tuition_repo.list_rates(semester_id)
-                if rates:
+                rates = tuition_repo.list_rates()
+                student = self.students.get_by_id(student_id)
+                subj_map = tuition_repo.get_registered_students_and_subjects(student_id)
+                subjects = subj_map.get(student_id, [])
+                if student and (rates or not subjects):
                     from app.service.tuition.tuition_service import TuitionService
 
-                    student = self.students.get_by_id(student_id)
-                    semester = SemesterRepository(self.db).get_by_id(semester_id)
-                    subj_map = tuition_repo.get_registered_students_and_subjects(
-                        semester_id, student_id
-                    )
-                    subjects = subj_map.get(student_id, [])
-                    if student and semester:
-                        TuitionService(self.db).generate_single_invoice(
-                            student, semester, rates, subjects
-                        )
+                    TuitionService(self.db).generate_single_invoice(student, rates, subjects)
             else:
                 inv.is_stale = True
 
@@ -64,9 +56,7 @@ class RegistrationService:
 
         if self.registrations.exists(student.id, section.id):
             raise AppError(ErrorCode.ALREADY_REGISTERED)
-        if self.registrations.find_same_subject(
-            student.id, section.subject_id, section.semester_id
-        ):
+        if self.registrations.find_same_subject(student.id, section.subject_id):
             raise AppError(ErrorCode.SAME_SUBJECT_REGISTERED)
 
         conflicts = self.registrations.find_schedule_conflicts(student.id, section)
@@ -79,7 +69,7 @@ class RegistrationService:
                 ],
             )
 
-        current_credits = self.registrations.total_credits(student.id, section.semester_id)
+        current_credits = self.registrations.total_credits(student.id)
         if current_credits + section.subject.credits > settings.max_credits_per_semester:
             raise AppError(
                 ErrorCode.CREDIT_LIMIT_EXCEEDED,
@@ -98,7 +88,7 @@ class RegistrationService:
         registration = self.registrations.add(
             RegistrationEntity(student_id=student.id, section_id=section.id)
         )
-        self._sync_tuition_invoice_after_change(student.id, section.semester_id)
+        self._sync_tuition_invoice_after_change(student.id)
         self.db.commit()
         loaded_registration = self.registrations.get_by_id(registration.id)
         result = RegistrationDto.model_validate(loaded_registration)
@@ -120,7 +110,7 @@ class RegistrationService:
         if section is None:
             raise AppError(ErrorCode.NOT_FOUND)
 
-        current_credits = self.registrations.total_credits(student.id, section.semester_id)
+        current_credits = self.registrations.total_credits(student.id)
         if (
             current_credits >= settings.min_credits_per_semester
             and current_credits - section.subject.credits < settings.min_credits_per_semester
@@ -139,15 +129,15 @@ class RegistrationService:
         self.academic_records.delete_student_records_in_section(section.id, student.id)
         self.registrations.delete(registration)
         self.sections.decrement_enrollment(section.id)
-        self._sync_tuition_invoice_after_change(student.id, section.semester_id)
+        self._sync_tuition_invoice_after_change(student.id)
         self.db.commit()
 
-    def list_mine(self, user: User, semester_id: int) -> ItemList[RegistrationDto]:
+    def list_mine(self, user: User) -> ItemList[RegistrationDto]:
         student = self.students.get_by_user_id(user.id)
         if student is None:
             return ItemList[RegistrationDto](items=[])
 
-        registrations = self.registrations.list_by_student(student.id, semester_id)
+        registrations = self.registrations.list_by_student(student.id)
         items: list[RegistrationDto] = []
         for registration in registrations:
             dto = RegistrationDto.model_validate(registration)

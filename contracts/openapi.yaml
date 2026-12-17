@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Hệ thống Quản lý & Đăng ký Học phần
+  title: Hệ thống Quản lý và Đăng ký Lớp
   version: 1.0.0
 paths:
   /api/auth/login:
@@ -112,96 +112,6 @@ paths:
       responses:
         '204':
           description: Successful Response
-        '400':
-          description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-      security:
-      - HTTPBearer: []
-  /api/semesters:
-    get:
-      tags:
-      - catalog
-      summary: Danh sách học kỳ
-      operationId: list_semesters_api_semesters_get
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ItemList_Semester_'
-        '400':
-          description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-      security:
-      - HTTPBearer: []
-  /api/semesters/current:
-    get:
-      tags:
-      - catalog
-      summary: Học kỳ hiện tại và tuần hiện tại
-      operationId: current_semester_api_semesters_current_get
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CurrentSemester'
         '400':
           description: Bad Request
           content:
@@ -553,19 +463,11 @@ paths:
     get:
       tags:
       - catalog
-      summary: Danh sách lớp học phần
+      summary: Danh sách lớp học phần (kỳ 2026.2)
       operationId: list_sections_api_sections_get
       security:
       - HTTPBearer: []
       parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Semesterid
       - name: subjectId
         in: query
         required: false
@@ -893,7 +795,7 @@ paths:
     delete:
       tags:
       - catalog
-      summary: Xóa lớp học phần
+      summary: Xóa lớp học phần (xóa cascade dữ liệu con và tính lại học phí)
       operationId: delete_section_api_sections__section_id__delete
       security:
       - HTTPBearer: []
@@ -1064,17 +966,6 @@ paths:
       - registration
       summary: Các lớp đã đăng ký của tôi
       operationId: my_registrations_api_registrations_me_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Semesterid
       responses:
         '200':
           description: Successful Response
@@ -1083,41 +974,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemList_Registration_'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
-        '422':
-          description: Validation Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/registrations/{registration_id}:
     delete:
       tags:
@@ -1671,14 +1558,6 @@ paths:
       security:
       - HTTPBearer: []
       parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Semesterid
       - name: week
         in: query
         required: false
@@ -1740,14 +1619,6 @@ paths:
       security:
       - HTTPBearer: []
       parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Semesterid
       - name: week
         in: query
         required: false
@@ -1806,17 +1677,6 @@ paths:
       - timetable
       summary: Các lớp được phân công
       operationId: lecturer_sections_api_lecturers_me_sections_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Semesterid
       responses:
         '200':
           description: Successful Response
@@ -1825,41 +1685,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemList_Section_'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
-        '422':
-          description: Validation Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/timetable/check:
     post:
       tags:
@@ -1929,18 +1785,6 @@ paths:
       - tuition
       summary: Get My Tuition
       operationId: get_my_tuition_api_tuition_me_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-            minimum: 1
-          - type: 'null'
-          title: Semesterid
       responses:
         '200':
           description: Successful Response
@@ -1949,41 +1793,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/TuitionInvoiceDto'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
-        '422':
-          description: Validation Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/tuition/me/payments:
     post:
       tags:
@@ -2047,18 +1887,6 @@ paths:
       - tuition-admin
       summary: List Tuition Rates
       operationId: list_tuition_rates_api_admin_tuition_rates_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-            minimum: 1
-          - type: 'null'
-          title: Semesterid
       responses:
         '200':
           description: Successful Response
@@ -2067,54 +1895,48 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemList_TuitionRateResponse_'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
-        '422':
-          description: Validation Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
     post:
       tags:
       - tuition-admin
       summary: Create Tuition Rate
       operationId: create_tuition_rate_api_admin_tuition_rates_post
-      security:
-      - HTTPBearer: []
       requestBody:
-        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/TuitionRateCreateRequest'
+        required: true
       responses:
         '201':
           description: Successful Response
@@ -2123,41 +1945,70 @@ paths:
               schema:
                 $ref: '#/components/schemas/TuitionRateResponse'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/admin/tuition-rates/options:
+    get:
+      tags:
+      - tuition-admin
+      summary: List Tuition Rate Options
+      operationId: list_tuition_rate_options_api_admin_tuition_rates_options_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TuitionRateOptionsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/admin/tuition-rates/{rate_id}:
     put:
       tags:
@@ -2286,7 +2137,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/InvoiceGenerateRequest'
-        required: true
       responses:
         '200':
           description: Successful Response
@@ -2341,13 +2191,6 @@ paths:
       security:
       - HTTPBearer: []
       parameters:
-      - name: semesterId
-        in: query
-        required: true
-        schema:
-          type: integer
-          minimum: 1
-          title: Semesterid
       - name: status
         in: query
         required: false
@@ -2440,16 +2283,6 @@ paths:
       - tuition-admin
       summary: Tuition Summary
       operationId: tuition_summary_api_admin_tuition_reports_summary_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: semesterId
-        in: query
-        required: true
-        schema:
-          type: integer
-          minimum: 1
-          title: Semesterid
       responses:
         '200':
           description: Successful Response
@@ -2458,59 +2291,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/TuitionSummaryDto'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
-        '422':
-          description: Validation Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/receipts/me:
     get:
       tags:
       - receipts
       summary: List My Receipts
       operationId: list_my_receipts_api_receipts_me_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: semesterId
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-            minimum: 1
-          - type: 'null'
-          title: Semesterid
       responses:
         '200':
           description: Successful Response
@@ -2519,41 +2336,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemList_ReceiptDto_'
         '400':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
-        '409':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
           description: Conflict
-        '422':
-          description: Validation Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/receipts/{receipt_id}/pdf:
     get:
       tags:
@@ -2571,10 +2384,12 @@ paths:
           title: Receipt Id
       responses:
         '200':
-          description: Successful Response
+          description: Tệp PDF biên lai thu học phí
           content:
-            application/json:
-              schema: {}
+            application/pdf:
+              schema:
+                type: string
+                format: binary
         '400':
           content:
             application/json:
@@ -2799,43 +2614,19 @@ components:
       - start
       - end
       title: ConflictRange
-    CurrentSemester:
+    ConflictSpan:
       properties:
-        id:
+        start:
           type: integer
-          title: Id
-        semesterCode:
-          type: string
-          title: Semestercode
-        name:
-          type: string
-          title: Name
-        startDate:
-          type: string
-          format: date
-          title: Startdate
-        endDate:
-          type: string
-          format: date
-          title: Enddate
-        numWeeks:
+          title: Start
+        end:
           type: integer
-          title: Numweeks
-        currentWeek:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Currentweek
+          title: End
       type: object
       required:
-      - id
-      - semesterCode
-      - name
-      - startDate
-      - endDate
-      - numWeeks
-      - currentWeek
-      title: CurrentSemester
+      - start
+      - end
+      title: ConflictSpan
     CurrentUserResponse:
       properties:
         user:
@@ -2883,6 +2674,43 @@ components:
         message:
           type: string
           title: Message
+        type:
+          anyOf:
+          - type: string
+            enum:
+            - STUDENT
+            - LECTURER
+            - ROOM
+          - type: 'null'
+          title: Type
+        sectionA:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sectiona
+        sectionB:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sectionb
+        studentCode:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Studentcode
+        dayOfWeek:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Dayofweek
+        periods:
+          anyOf:
+          - $ref: '#/components/schemas/ConflictSpan'
+          - type: 'null'
+        weeks:
+          anyOf:
+          - $ref: '#/components/schemas/ConflictSpan'
+          - type: 'null'
       type: object
       required:
       - field
@@ -3018,17 +2846,12 @@ components:
       title: HTTPValidationError
     InvoiceGenerateRequest:
       properties:
-        semesterId:
-          type: integer
-          title: Semesterid
         studentId:
           anyOf:
           - type: integer
           - type: 'null'
           title: Studentid
       type: object
-      required:
-      - semesterId
       title: InvoiceGenerateRequest
     InvoiceGenerateResult:
       properties:
@@ -3051,7 +2874,6 @@ components:
       type: string
       enum:
       - UNPAID
-      - PARTIALLY_PAID
       - PAID
       - CANCELLED
       title: InvoiceStatus
@@ -3099,17 +2921,6 @@ components:
       required:
       - items
       title: ItemList[Section]
-    ItemList_Semester_:
-      properties:
-        items:
-          items:
-            $ref: '#/components/schemas/Semester'
-          type: array
-          title: Items
-      type: object
-      required:
-      - items
-      title: ItemList[Semester]
     ItemList_TuitionRateResponse_:
       properties:
         items:
@@ -3172,19 +2983,14 @@ components:
             $ref: '#/components/schemas/RoomRef'
           type: array
           title: Rooms
-        semesters:
-          items:
-            $ref: '#/components/schemas/Semester'
-          type: array
-          title: Semesters
       type: object
       required:
       - subjects
       - lecturers
       - rooms
-      - semesters
       title: Lookups
-      description: Dữ liệu cho các ô chọn của form thêm / sửa lớp học phần.
+      description: Dữ liệu cho các ô chọn của form thêm / sửa lớp học phần (mặc định
+        kỳ 2026.2).
     Page_Section_:
       properties:
         items:
@@ -3285,9 +3091,9 @@ components:
         receiptNo:
           type: string
           title: Receiptno
-        paymentId:
+        invoiceId:
           type: integer
-          title: Paymentid
+          title: Invoiceid
         studentId:
           type: integer
           title: Studentid
@@ -3301,9 +3107,6 @@ components:
           - type: string
           - type: 'null'
           title: Studentname
-        invoiceId:
-          type: integer
-          title: Invoiceid
         amount:
           type: integer
           title: Amount
@@ -3312,6 +3115,10 @@ components:
           - type: string
           - type: 'null'
           title: Amountinwords
+        paymentMethod:
+          type: string
+          title: Paymentmethod
+          default: SIMULATED
         issuedAt:
           type: string
           format: date-time
@@ -3324,9 +3131,8 @@ components:
       required:
       - id
       - receiptNo
-      - paymentId
-      - studentId
       - invoiceId
+      - studentId
       - amount
       - issuedAt
       - receiptData
@@ -3427,29 +3233,34 @@ components:
           title: Sectioncode
         dayOfWeek:
           type: integer
-          maximum: 8.0
+          maximum: 7.0
           minimum: 2.0
           title: Dayofweek
         startPeriod:
           type: integer
-          maximum: 12.0
+          maximum: 10.0
           minimum: 1.0
           title: Startperiod
         endPeriod:
           type: integer
-          maximum: 12.0
+          maximum: 10.0
           minimum: 1.0
           title: Endperiod
         startWeek:
           type: integer
+          maximum: 20.0
           minimum: 1.0
           title: Startweek
           default: 1
         endWeek:
           type: integer
+          maximum: 20.0
           minimum: 1.0
           title: Endweek
-          default: 1
+          default: 20
+        weekType:
+          $ref: '#/components/schemas/WeekType'
+          default: ALL
         roomId:
           anyOf:
           - type: integer
@@ -3476,8 +3287,6 @@ components:
           title: Sectioncode
         subject:
           $ref: '#/components/schemas/SubjectRef'
-        semester:
-          $ref: '#/components/schemas/SemesterRef'
         lecturer:
           $ref: '#/components/schemas/LecturerRef'
         room:
@@ -3497,6 +3306,9 @@ components:
         endWeek:
           type: integer
           title: Endweek
+        weekType:
+          $ref: '#/components/schemas/WeekType'
+          default: ALL
         maxCapacity:
           type: integer
           title: Maxcapacity
@@ -3519,7 +3331,6 @@ components:
       - id
       - sectionCode
       - subject
-      - semester
       - lecturer
       - room
       - dayOfWeek
@@ -3537,9 +3348,6 @@ components:
         subjectId:
           type: integer
           title: Subjectid
-        semesterId:
-          type: integer
-          title: Semesterid
         lecturerId:
           type: integer
           title: Lecturerid
@@ -3548,27 +3356,32 @@ components:
           title: Roomid
         dayOfWeek:
           type: integer
-          maximum: 8.0
+          maximum: 7.0
           minimum: 2.0
           title: Dayofweek
         startPeriod:
           type: integer
-          maximum: 12.0
+          maximum: 10.0
           minimum: 1.0
           title: Startperiod
         endPeriod:
           type: integer
-          maximum: 12.0
+          maximum: 10.0
           minimum: 1.0
           title: Endperiod
         startWeek:
           type: integer
+          maximum: 20.0
           minimum: 1.0
           title: Startweek
         endWeek:
           type: integer
+          maximum: 20.0
           minimum: 1.0
           title: Endweek
+        weekType:
+          $ref: '#/components/schemas/WeekType'
+          default: ALL
         maxCapacity:
           type: integer
           minimum: 1.0
@@ -3581,7 +3394,6 @@ components:
       type: object
       required:
       - subjectId
-      - semesterId
       - lecturerId
       - roomId
       - dayOfWeek
@@ -3664,9 +3476,6 @@ components:
         subjectId:
           type: integer
           title: Subjectid
-        semesterId:
-          type: integer
-          title: Semesterid
         lecturerId:
           type: integer
           title: Lecturerid
@@ -3675,27 +3484,32 @@ components:
           title: Roomid
         dayOfWeek:
           type: integer
-          maximum: 8.0
+          maximum: 7.0
           minimum: 2.0
           title: Dayofweek
         startPeriod:
           type: integer
-          maximum: 12.0
+          maximum: 10.0
           minimum: 1.0
           title: Startperiod
         endPeriod:
           type: integer
-          maximum: 12.0
+          maximum: 10.0
           minimum: 1.0
           title: Endperiod
         startWeek:
           type: integer
+          maximum: 20.0
           minimum: 1.0
           title: Startweek
         endWeek:
           type: integer
+          maximum: 20.0
           minimum: 1.0
           title: Endweek
+        weekType:
+          $ref: '#/components/schemas/WeekType'
+          default: ALL
         maxCapacity:
           type: integer
           minimum: 1.0
@@ -3703,7 +3517,6 @@ components:
       type: object
       required:
       - subjectId
-      - semesterId
       - lecturerId
       - roomId
       - dayOfWeek
@@ -3713,56 +3526,8 @@ components:
       - endWeek
       - maxCapacity
       title: SectionUpdateRequest
-      description: Không có sectionCode. Nếu lớp đã có đăng ký, subjectId và semesterId
+      description: Không có sectionCode. Nếu lớp đã có sinh viên đăng ký, subjectId
         phải giữ nguyên.
-    Semester:
-      properties:
-        id:
-          type: integer
-          title: Id
-        semesterCode:
-          type: string
-          title: Semestercode
-        name:
-          type: string
-          title: Name
-        startDate:
-          type: string
-          format: date
-          title: Startdate
-        endDate:
-          type: string
-          format: date
-          title: Enddate
-        numWeeks:
-          type: integer
-          title: Numweeks
-      type: object
-      required:
-      - id
-      - semesterCode
-      - name
-      - startDate
-      - endDate
-      - numWeeks
-      title: Semester
-    SemesterRef:
-      properties:
-        id:
-          type: integer
-          title: Id
-        semesterCode:
-          type: string
-          title: Semestercode
-        name:
-          type: string
-          title: Name
-      type: object
-      required:
-      - id
-      - semesterCode
-      - name
-      title: SemesterRef
     StudentGradeRow:
       properties:
         studentId:
@@ -3903,12 +3668,17 @@ components:
       description: 'Không có subjectCode: mã môn học không được sửa.'
     Timetable:
       properties:
-        semesterId:
-          type: integer
-          title: Semesterid
         week:
           type: integer
           title: Week
+        currentWeek:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Currentweek
+        numWeeks:
+          type: integer
+          title: Numweeks
         weekStartDate:
           type: string
           format: date
@@ -3924,8 +3694,9 @@ components:
           title: Items
       type: object
       required:
-      - semesterId
       - week
+      - currentWeek
+      - numWeeks
       - weekStartDate
       - weekEndDate
       - items
@@ -3969,6 +3740,9 @@ components:
         endWeek:
           type: integer
           title: Endweek
+        weekType:
+          $ref: '#/components/schemas/WeekType'
+          default: ALL
       type: object
       required:
       - sectionId
@@ -4012,14 +3786,6 @@ components:
           - type: string
           - type: 'null'
           title: Major
-        semesterId:
-          type: integer
-          title: Semesterid
-        semesterCode:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Semestercode
         totalTuition:
           type: integer
           title: Totaltuition
@@ -4033,8 +3799,7 @@ components:
           type: integer
           title: Balance
         status:
-          type: string
-          title: Status
+          $ref: '#/components/schemas/InvoiceStatus'
         isStale:
           type: boolean
           title: Isstale
@@ -4043,11 +3808,11 @@ components:
             $ref: '#/components/schemas/TuitionInvoiceItemDto'
           type: array
           title: Items
-        payments:
+        receipts:
           items:
-            $ref: '#/components/schemas/TuitionPaymentDto'
+            $ref: '#/components/schemas/ReceiptDto'
           type: array
-          title: Payments
+          title: Receipts
         createdAt:
           type: string
           format: date-time
@@ -4060,7 +3825,6 @@ components:
       required:
       - id
       - studentId
-      - semesterId
       - totalTuition
       - amountDue
       - amountPaid
@@ -4107,42 +3871,8 @@ components:
       - pricePerCredit
       - amount
       title: TuitionInvoiceItemDto
-    TuitionPaymentDto:
-      properties:
-        id:
-          type: integer
-          title: Id
-        amount:
-          type: integer
-          title: Amount
-        idempotencyKey:
-          type: string
-          title: Idempotencykey
-        paymentMethod:
-          type: string
-          title: Paymentmethod
-        paidAt:
-          type: string
-          format: date-time
-          title: Paidat
-        receiptNo:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Receiptno
-      type: object
-      required:
-      - id
-      - amount
-      - idempotencyKey
-      - paymentMethod
-      - paidAt
-      title: TuitionPaymentDto
     TuitionRateCreateRequest:
       properties:
-        semesterId:
-          type: integer
-          title: Semesterid
         cohort:
           anyOf:
           - type: string
@@ -4176,7 +3906,6 @@ components:
           title: Description
       type: object
       required:
-      - semesterId
       - pricePerCredit
       title: TuitionRateCreateRequest
     TuitionRateResponse:
@@ -4184,9 +3913,6 @@ components:
         id:
           type: integer
           title: Id
-        semesterId:
-          type: integer
-          title: Semesterid
         cohort:
           anyOf:
           - type: string
@@ -4222,11 +3948,21 @@ components:
       type: object
       required:
       - id
-      - semesterId
       - effectiveFrom
       - pricePerCredit
       - createdAt
       title: TuitionRateResponse
+    TuitionRateOptionsResponse:
+      properties:
+        majors:
+          items:
+            type: string
+          type: array
+          title: Majors
+      type: object
+      required:
+      - majors
+      title: TuitionRateOptionsResponse
     TuitionRateUpdateRequest:
       properties:
         cohort:
@@ -4266,14 +4002,6 @@ components:
       title: TuitionRateUpdateRequest
     TuitionSummaryDto:
       properties:
-        semesterId:
-          type: integer
-          title: Semesterid
-        semesterCode:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Semestercode
         totalInvoices:
           type: integer
           title: Totalinvoices
@@ -4289,21 +4017,16 @@ components:
         paidCount:
           type: integer
           title: Paidcount
-        partiallyPaidCount:
-          type: integer
-          title: Partiallypaidcount
         unpaidCount:
           type: integer
           title: Unpaidcount
       type: object
       required:
-      - semesterId
       - totalInvoices
       - totalAmountDue
       - totalAmountPaid
       - totalBalance
       - paidCount
-      - partiallyPaidCount
       - unpaidCount
       title: TuitionSummaryDto
     UserInfo:
@@ -4370,6 +4093,13 @@ components:
       - msg
       - type
       title: ValidationError
+    WeekType:
+      type: string
+      enum:
+      - ALL
+      - ODD
+      - EVEN
+      title: WeekType
   securitySchemes:
     HTTPBearer:
       type: http

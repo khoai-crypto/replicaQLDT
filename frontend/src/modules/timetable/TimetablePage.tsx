@@ -1,29 +1,16 @@
 import { useEffect, useState } from "react";
-import { CalendarOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Empty, InputNumber, Spin, Tag } from "antd";
-import api, { readApiError, requireItems, type UserRole } from "../../shared/api/client";
-import type { CurrentSemester } from "../../shared/api/api-types";
+import { Alert, Button, Empty, InputNumber, Spin } from "antd";
+import api, { readApiError, type UserRole } from "../../shared/api/client";
+import type { Timetable } from "../../shared/api/api-types";
+import {
+  DAY_COLUMNS,
+  DEFAULT_NUM_WEEKS,
+  MAX_PERIODS_PER_DAY,
+  formatWeeks,
+} from "../../shared/api/queryClient";
+import { useAuth } from "../auth/AuthContext";
 
-interface TimetableEntry {
-  date: string;
-  dayOfWeek: number;
-  startPeriod: number;
-  endPeriod: number;
-  sectionCode: string;
-  subjectName?: string;
-  roomCode?: string;
-  lecturerName?: string;
-  subject?: { name: string } | null;
-  room?: { roomCode: string } | null;
-  lecturer?: { fullName: string } | null;
-}
-
-interface ItemsResponse<T> {
-  items: T[];
-}
-
-const dayColumns = [2, 3, 4, 5, 6, 7, 8];
 const dayNames: Record<number, string> = {
   2: "Thứ hai",
   3: "Thứ ba",
@@ -31,131 +18,132 @@ const dayNames: Record<number, string> = {
   5: "Thứ năm",
   6: "Thứ sáu",
   7: "Thứ bảy",
-  8: "Chủ nhật",
 };
 
+function addDaysIso(isoDate: string | undefined, offsetDays: number): string {
+  if (!isoDate) return "";
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  return dt.toISOString().slice(0, 10);
+}
+
 export default function TimetablePage({ role }: { role: UserRole }) {
+  const { user } = useAuth();
   const [week, setWeek] = useState<number>();
   const isLecturer = role === "LECTURER";
 
-  const currentSemesterQuery = useQuery({
-    queryKey: ["current-semester"],
-    queryFn: async () => (await api.get<CurrentSemester>("/semesters/current")).data,
-  });
-  const semesterId = currentSemesterQuery.data?.id;
-
-  useEffect(() => {
-    if (week === undefined && currentSemesterQuery.data?.currentWeek != null) {
-      setWeek(currentSemesterQuery.data.currentWeek);
-    }
-  }, [currentSemesterQuery.data, week]);
-
   const timetableQuery = useQuery({
-    queryKey: ["timetable", role, semesterId, week],
-    enabled: semesterId !== undefined && week !== undefined,
+    queryKey: ["timetable", role, user?.userId, week ?? "default"],
     queryFn: async () => {
       const path = isLecturer ? "/lecturers/me/timetable" : "/students/me/timetable";
-      const response = await api.get<ItemsResponse<TimetableEntry>>(path, {
-        params: { semesterId, week },
+      const response = await api.get<Timetable>(path, {
+        params: week !== undefined ? { week } : undefined,
       });
-      return requireItems<TimetableEntry>(response.data);
+      return response.data;
     },
   });
 
+  useEffect(() => {
+    if (week === undefined && timetableQuery.data) {
+      setWeek(timetableQuery.data.week ?? timetableQuery.data.currentWeek ?? 1);
+    }
+  }, [timetableQuery.data, week]);
+
+  const numWeeks = timetableQuery.data?.numWeeks ?? DEFAULT_NUM_WEEKS;
+  const activeWeek = week ?? timetableQuery.data?.week ?? 1;
+
   function changeWeek(nextWeek: number) {
-    setWeek(Math.max(1, nextWeek));
+    setWeek(Math.min(numWeeks, Math.max(1, nextWeek)));
   }
 
-  const entries = timetableQuery.data ?? [];
+  const entries = timetableQuery.data?.items ?? [];
   const timetableError = readApiError(timetableQuery.error);
-  const dateByDay = new Map<number, string>();
-  entries.forEach((entry) => dateByDay.set(entry.dayOfWeek, entry.date));
+  const weekStartDate = timetableQuery.data?.weekStartDate;
 
   return (
     <>
       <div className="feature-toolbar">
-        <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại:{" "}
-          {currentSemesterQuery.data
-            ? `${currentSemesterQuery.data.semesterCode} · ${currentSemesterQuery.data.name}`
-            : "2026.1"}
-        </Tag>
         <div className="week-control">
-          <Button aria-label="Tuần trước" onClick={() => changeWeek((week ?? 1) - 1)}>
+          <Button
+            aria-label="Tuần trước"
+            disabled={activeWeek <= 1}
+            onClick={() => changeWeek(activeWeek - 1)}
+          >
             ‹
           </Button>
           <InputNumber
             aria-label="Tuần"
             min={1}
-            value={week}
+            max={numWeeks}
+            value={activeWeek}
             onChange={(value) => value && changeWeek(value)}
           />
-          <Button aria-label="Tuần sau" onClick={() => changeWeek((week ?? 1) + 1)}>
+          <Button
+            aria-label="Tuần sau"
+            disabled={activeWeek >= numWeeks}
+            onClick={() => changeWeek(activeWeek + 1)}
+          >
             ›
           </Button>
-          <Button onClick={() => setWeek(currentSemesterQuery.data?.currentWeek ?? 1)}>
+          <Button onClick={() => setWeek(timetableQuery.data?.currentWeek ?? 1)}>
             Tuần hiện tại
           </Button>
         </div>
       </div>
 
-      {currentSemesterQuery.isError && (
-        <Alert
-          type="error"
-          showIcon
-          message="Không tải được thông tin học kỳ."
-          description="Kiểm tra kết nối rồi tải lại trang."
-        />
-      )}
       {timetableQuery.isLoading && (
         <div className="feature-loading">
           <Spin />
         </div>
       )}
+
       {timetableQuery.isError && (
         <Alert
           type="error"
           showIcon
           message={
             timetableError?.error === "INVALID_WEEK"
-              ? "Tuần được chọn không hợp lệ."
-              : "Không tải được thời khóa biểu."
-          }
-          description={
-            timetableError?.error === "INVALID_WEEK"
-              ? "Đã chuyển về tuần hiện tại để tải lại."
-              : undefined
+              ? `Tuần đã chọn nằm ngoài phạm vi 1..${numWeeks} của học kỳ.`
+              : isLecturer
+                ? "Không tải được lịch giảng dạy."
+                : "Không tải được thời khóa biểu."
           }
           action={
-            <Button
-              size="small"
-              onClick={() =>
-                timetableError?.error === "INVALID_WEEK"
-                  ? setWeek(currentSemesterQuery.data?.currentWeek ?? 1)
-                  : void timetableQuery.refetch()
-              }
-            >
+            <Button size="small" onClick={() => void timetableQuery.refetch()}>
               Thử lại
             </Button>
           }
         />
       )}
-      {!timetableQuery.isLoading && !timetableQuery.isError && entries.length === 0 && (
+
+      {!timetableQuery.isLoading && !timetableQuery.isError && !entries.length && (
         <div className="feature-empty">
-          <Empty description="Không có lịch học trong tuần này." />
+          <Empty
+            description={
+              isLecturer
+                ? "Không có tiết giảng dạy trong tuần này."
+                : "Không có lịch học trong tuần này."
+            }
+          />
         </div>
       )}
-      {entries.length > 0 && (
+
+      {!timetableQuery.isLoading && !timetableQuery.isError && entries.length > 0 && (
         <div className="timetable-scroll">
           <div className="timetable-grid">
             <div className="timetable-corner">Tiết</div>
-            {dayColumns.map((day) => (
-              <div className="timetable-day" key={day}>
+            {DAY_COLUMNS.map((day, index) => (
+              <div
+                className="timetable-day"
+                key={day}
+                style={{ gridColumn: index + 2 }}
+              >
                 <strong>{dayNames[day]}</strong>
-                <span>{dateByDay.get(day) ?? ""}</span>
+                <span>{addDaysIso(weekStartDate, day - 2)}</span>
               </div>
             ))}
-            {Array.from({ length: 12 }, (_, index) => (
+            {Array.from({ length: MAX_PERIODS_PER_DAY }, (_, index) => (
               <div
                 className="timetable-period"
                 key={index + 1}
@@ -164,30 +152,35 @@ export default function TimetablePage({ role }: { role: UserRole }) {
                 {index + 1}
               </div>
             ))}
-            {entries.map((entry, index) => (
-              <article
-                className="timetable-event"
-                key={`${entry.sectionCode}-${entry.date}-${entry.startPeriod}-${index}`}
-                style={{
-                  gridColumn: dayColumns.indexOf(entry.dayOfWeek) + 2,
-                  gridRow: `${entry.startPeriod + 1} / span ${entry.endPeriod - entry.startPeriod + 1}`,
-                }}
-              >
-                <strong>{entry.sectionCode}</strong>
-                {(entry.subjectName ?? entry.subject?.name) && (
-                  <span>{entry.subjectName ?? entry.subject?.name}</span>
-                )}
-                <span>
-                  Tiết {entry.startPeriod}-{entry.endPeriod}
-                </span>
-                {(entry.roomCode ?? entry.room?.roomCode) && (
-                  <span>{entry.roomCode ?? entry.room?.roomCode}</span>
-                )}
-                {!isLecturer && (entry.lecturerName ?? entry.lecturer?.fullName) && (
-                  <span>GV: {entry.lecturerName ?? entry.lecturer?.fullName}</span>
-                )}
-              </article>
-            ))}
+            {entries
+              .filter((entry) =>
+                (DAY_COLUMNS as readonly number[]).includes(entry.dayOfWeek),
+              )
+              .map((entry, index) => {
+                const start = Math.max(1, Math.min(MAX_PERIODS_PER_DAY, entry.startPeriod));
+                const end = Math.max(start, Math.min(MAX_PERIODS_PER_DAY, entry.endPeriod));
+                return (
+                  <article
+                    className="timetable-event"
+                    key={`${entry.sectionCode}-${entry.dayOfWeek}-${start}-${index}`}
+                    style={{
+                      gridColumn:
+                        (DAY_COLUMNS as readonly number[]).indexOf(entry.dayOfWeek) + 2,
+                      gridRow: `${start + 1} / span ${end - start + 1}`,
+                    }}
+                  >
+                    <strong>{entry.sectionCode}</strong>
+                    <span>{entry.subjectName}</span>
+                    <span>
+                      Tiết {entry.startPeriod}-{entry.endPeriod} · {entry.roomCode}
+                    </span>
+                    <span>
+                      Tuần {formatWeeks(entry.startWeek, entry.endWeek, entry.weekType)}
+                    </span>
+                    {!isLecturer && entry.lecturerName && <span>GV: {entry.lecturerName}</span>}
+                  </article>
+                );
+              })}
           </div>
         </div>
       )}

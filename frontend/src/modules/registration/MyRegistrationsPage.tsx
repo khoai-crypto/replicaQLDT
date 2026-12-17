@@ -3,11 +3,9 @@ import { CalendarOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Card, Empty, Progress, Spin, Tag, message } from "antd";
 import api, { readApiError, requireItems } from "../../shared/api/client";
-import type { Registration, Semester } from "../../shared/api/api-types";
-
-interface ItemsResponse<T> {
-  items: T[];
-}
+import type { ItemList, Registration } from "../../shared/api/api-types";
+import { DEFAULT_SEMESTER_LABEL, formatWeeks } from "../../shared/api/queryClient";
+import { useAuth } from "../auth/AuthContext";
 
 const MIN_CREDITS = 12;
 const MAX_CREDITS = 24;
@@ -18,35 +16,23 @@ const days: Record<number, string> = {
   5: "Thứ năm",
   6: "Thứ sáu",
   7: "Thứ bảy",
-  8: "Chủ nhật",
 };
 
 function serverDetails(error: unknown) {
   const body = readApiError(error);
-  return body?.details.map((detail) => detail.message).filter(Boolean) ?? [];
+  return body?.details?.map((detail) => detail.message).filter(Boolean) ?? [];
 }
 
 export default function MyRegistrationsPage() {
   const { modal } = App.useApp();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [messageApi, contextHolder] = message.useMessage();
 
-  const semestersQuery = useQuery({
-    queryKey: ["semesters"],
-    queryFn: async () =>
-      requireItems<Semester>((await api.get<ItemsResponse<Semester>>("/semesters")).data),
-  });
-  const currentSemester = semestersQuery.data?.[0];
-  const semesterId = currentSemester?.id;
-
   const registrationsQuery = useQuery({
-    queryKey: ["registrations", semesterId],
-    enabled: semesterId !== undefined,
+    queryKey: ["registrations", user?.userId],
     queryFn: async () =>
-      requireItems<Registration>(
-        (await api.get<ItemsResponse<Registration>>("/registrations/me", { params: { semesterId } }))
-          .data,
-      ),
+      requireItems<Registration>((await api.get<ItemList<Registration>>("/registrations/me")).data),
   });
   const registrations = registrationsQuery.data ?? [];
   const totalCredits = useMemo(
@@ -63,8 +49,8 @@ export default function MyRegistrationsPage() {
     mutationFn: (registrationId: number) => api.delete(`/registrations/${registrationId}`),
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["registrations", semesterId] }),
-        queryClient.invalidateQueries({ queryKey: ["sections", semesterId] }),
+        queryClient.invalidateQueries({ queryKey: ["registrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["sections"] }),
         queryClient.invalidateQueries({ queryKey: ["timetable"] }),
         queryClient.invalidateQueries({ queryKey: ["tuition"] }),
       ]);
@@ -106,30 +92,15 @@ export default function MyRegistrationsPage() {
       {contextHolder}
       <div className="feature-toolbar">
         <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại:{" "}
-          {currentSemester
-            ? `${currentSemester.semesterCode} · ${currentSemester.name}`
-            : "2026.1"}
+          {DEFAULT_SEMESTER_LABEL}
         </Tag>
       </div>
-      {semestersQuery.isError && (
-        <Alert
-          type="error"
-          showIcon
-          message="Không tải được thông tin học kỳ."
-          action={
-            <Button size="small" onClick={() => void semestersQuery.refetch()}>
-              Thử lại
-            </Button>
-          }
-        />
-      )}
-      {semesterId !== undefined && !registrationsQuery.isLoading && !registrationsQuery.isError && (
+      {!registrationsQuery.isLoading && !registrationsQuery.isError && (
         <Card className="registration-summary-card">
           <div>
-            <span className="eyebrow">TỔNG HỢP HỌC KỲ</span>
-            <strong>Tổng số tín chỉ đã đăng ký: {totalCredits} tín chỉ</strong>
-            <span>Tổng số lớp: {registrations.length} lớp</span>
+            <span className="eyebrow">LỚP ĐÃ ĐĂNG KÝ</span>
+            <strong>{totalCredits} tín chỉ</strong>
+            <span>{registrations.length} lớp</span>
           </div>
           <div className="registration-credit-progress">
             <Progress
@@ -188,10 +159,10 @@ export default function MyRegistrationsPage() {
                   <div className="section-details">
                     <span>
                       {days[section.dayOfWeek] ?? `Thứ ${section.dayOfWeek}`} · Tiết{" "}
-                      {section.startPeriod}-{section.endPeriod}
+                      {section.startPeriod}-{section.endPeriod} · Phòng {section.room.roomCode}
                     </span>
                     <span>
-                      Tuần {section.startWeek}-{section.endWeek}
+                      Tuần {formatWeeks(section.startWeek, section.endWeek, section.weekType)}
                     </span>
                     <span>GV: {section.lecturer.fullName}</span>
                   </div>

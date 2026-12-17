@@ -32,7 +32,6 @@ def test_section_payload_validation_points_at_field(client):
     payload = {
         "sectionCode": "150001",
         "subjectId": 1,
-        "semesterId": 1,
         "lecturerId": 1,
         "roomId": 1,
         "dayOfWeek": 3,

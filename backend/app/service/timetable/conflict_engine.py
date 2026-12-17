@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from app.entity.catalog.course_section import active_weeks_of
+
 
 def _read(slot: Any, *names: str) -> Any:
     for name in names:
@@ -34,10 +36,7 @@ def _overlap(a0: int, a1: int, b0: int, b1: int) -> tuple[int, int] | None:
 
 
 def find_conflicts(slots: Iterable[Any]) -> list[dict[str, Any]]:
-    """Return schedule conflicts between candidate blocks.
-
-    Each slot may be a dict or an object that exposes ordinary timetable fields.
-    """
+    """Phát hiện xung đột thời khóa biểu giữa các ca học (xét thứ, tiết, khoảng tuần và tuần chẵn/lẻ)."""
     items = list(slots)
     conflicts: list[dict[str, Any]] = []
     for i in range(len(items)):
@@ -62,12 +61,16 @@ def find_conflicts(slots: Iterable[Any]) -> list[dict[str, Any]]:
 
             left_week_start = int(_read(left, "startWeek", "start_week", "weekStart") or 1)
             left_week_end = int(_read(left, "endWeek", "end_week", "weekEnd") or left_week_start)
+            left_week_type = _read(left, "weekType", "week_type") or "ALL"
             right_week_start = int(_read(right, "startWeek", "start_week", "weekStart") or 1)
             right_week_end = int(_read(right, "endWeek", "end_week", "weekEnd") or right_week_start)
-            overlap_weeks = _overlap(
-                left_week_start, left_week_end, right_week_start, right_week_end
+            right_week_type = _read(right, "weekType", "week_type") or "ALL"
+
+            common_weeks = sorted(
+                active_weeks_of(left_week_start, left_week_end, left_week_type)
+                & active_weeks_of(right_week_start, right_week_end, right_week_type)
             )
-            if overlap_weeks is None:
+            if not common_weeks:
                 continue
 
             left_label = _read(left, "sectionCode", "section_code", "code", "name") or "A"
@@ -92,7 +95,7 @@ def find_conflicts(slots: Iterable[Any]) -> list[dict[str, Any]]:
                         "sectionB": right_label,
                         "dayOfWeek": left_day,
                         "periods": {"start": overlap_periods[0], "end": overlap_periods[1]},
-                        "weeks": {"start": overlap_weeks[0], "end": overlap_weeks[1]},
+                        "weeks": {"start": common_weeks[0], "end": common_weeks[-1]},
                         "message": f"[{conflict_type}] Trùng lịch giữa {left_label} và {right_label}",
                     }
                 )

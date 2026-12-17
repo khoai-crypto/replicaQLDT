@@ -4,61 +4,33 @@ import { Alert, Button, Card, Empty, Spin, Table, Tabs, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router-dom";
 import api, { requireItems } from "../../shared/api/client";
-import type { Section, Semester } from "../../shared/api/api-types";
+import type {
+  ItemList,
+  Section,
+  SectionStudent,
+  SectionStudentList,
+} from "../../shared/api/api-types";
+import { DEFAULT_SEMESTER_LABEL, formatWeeks } from "../../shared/api/queryClient";
 import { SectionAttendancePage, SectionGradebookPage } from "./AcademicRecordsPages";
 import { useAuth } from "../auth/AuthContext";
 
-interface SectionStudent {
-  id: number;
-  studentCode: string;
-  fullName: string;
-  email: string | null;
-  cohort: string | null;
-  major: string | null;
-  registeredAt: string;
-}
-
-interface SectionStudentList {
-  sectionId: number;
-  sectionCode: string;
-  currentEnrollment: number;
-  maxCapacity: number;
-  items: SectionStudent[];
-}
-
-interface ItemsResponse<T> {
-  items: T[];
-}
-
 export function LecturerSectionsPage() {
   const navigate = useNavigate();
-  const currentSemesterQuery = useQuery({
-    queryKey: ["current-semester"],
-    queryFn: async () => (await api.get<Semester>("/semesters/current")).data,
-  });
-  const semesterId = currentSemesterQuery.data?.id;
+  const { user } = useAuth();
 
   const sectionsQuery = useQuery({
-    queryKey: ["lecturer-sections", semesterId],
-    enabled: semesterId !== undefined,
+    queryKey: ["lecturer-sections", user?.userId],
+    staleTime: 0,
     queryFn: async () =>
-      requireItems<Section>(
-        (
-          await api.get<ItemsResponse<Section>>("/lecturers/me/sections", {
-            params: { semesterId },
-          })
-        ).data,
-      ),
+      requireItems<Section>((await api.get<ItemList<Section>>("/lecturers/me/sections")).data),
   });
 
-  if (sectionsQuery.isLoading || currentSemesterQuery.isLoading)
+  if (sectionsQuery.isLoading)
     return (
       <div className="feature-loading">
         <Spin />
       </div>
     );
-  if (currentSemesterQuery.isError)
-    return <Alert type="error" showIcon message="Không tải được học kỳ." />;
   if (sectionsQuery.isError)
     return (
       <Alert
@@ -77,10 +49,7 @@ export function LecturerSectionsPage() {
     <>
       <div className="feature-toolbar">
         <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại:{" "}
-          {currentSemesterQuery.data
-            ? `${currentSemesterQuery.data.semesterCode} · ${currentSemesterQuery.data.name}`
-            : "2026.1"}
+          {DEFAULT_SEMESTER_LABEL}
         </Tag>
       </div>
       {!sectionsQuery.data?.length ? (
@@ -93,16 +62,22 @@ export function LecturerSectionsPage() {
             <Card className="section-card" key={section.id}>
               <div className="section-card-top">
                 <span className="section-code">{section.sectionCode}</span>
-                <Tag color="blue">{section.semester?.semesterCode ?? "—"}</Tag>
               </div>
               <h3>{section.subject.name}</h3>
-              <p className="section-subtitle">{section.subject.subjectCode}</p>
-              <Button
-                type="primary"
-                onClick={() => navigate(`/app/sections/${section.id}/students`)}
-              >
-                Danh sách, điểm danh &amp; điểm
-              </Button>
+              <p className="section-subtitle">
+                {section.subject.subjectCode} · Thứ {section.dayOfWeek} · Tiết{" "}
+                {section.startPeriod}-{section.endPeriod} · Tuần{" "}
+                {formatWeeks(section.startWeek, section.endWeek, section.weekType)} ·{" "}
+                {section.room.roomCode}
+              </p>
+              <div className="section-card-action">
+                <Button
+                  type="primary"
+                  onClick={() => navigate(`/app/sections/${section.id}/students`)}
+                >
+                  Quản lý lớp
+                </Button>
+              </div>
             </Card>
           ))}
         </div>
@@ -142,7 +117,9 @@ function SectionRosterTable({ sectionId }: { sectionId: number }) {
   const navigate = useNavigate();
   const rosterQuery = useQuery({
     queryKey: ["section-roster", sectionId],
-    queryFn: async () => (await api.get<SectionStudentList>(`/sections/${sectionId}/students`)).data,
+    staleTime: 0,
+    queryFn: async () =>
+      (await api.get<SectionStudentList>(`/sections/${sectionId}/students`)).data,
   });
 
   if (rosterQuery.isLoading)
@@ -196,7 +173,7 @@ function SectionRosterTable({ sectionId }: { sectionId: number }) {
       key: "major",
       render: (val: string | null) => val || "—",
     },
-    { title: "Thời điểm đăng ký", dataIndex: "registeredAt", key: "registeredAt", width: 180 },
+    { title: "Thời điểm đăng ký", dataIndex: "registeredAt", key: "registeredAt", width: 185 },
   ];
 
   return (

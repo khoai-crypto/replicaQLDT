@@ -1,4 +1,4 @@
-"""Bộ dữ liệu thử nghiệm cho chức năng quản trị đào tạo (Feature 10).
+"""Bộ dữ liệu thử nghiệm cho chức năng quản trị đào tạo (học kỳ mặc định 2026.2).
 
 Chỉ dùng cho cơ sở dữ liệu local. Toàn bộ bản ghi do script tạo đều mang tiền tố
 TST/TGV/TSV để có thể nhận diện và dọn sạch:
@@ -6,13 +6,6 @@ TST/TGV/TSV để có thể nhận diện và dọn sạch:
     python -m scripts.seed_test_data
     python -m scripts.seed_test_data --reset
     python -m scripts.seed_test_data --cleanup
-
-- Không có tham số: tạo hoặc cập nhật bộ dữ liệu, chạy lại nhiều lần an toàn.
-- --reset: xóa bộ dữ liệu cũ rồi tạo lại từ đầu.
-- --cleanup: chỉ xóa các bản ghi thử nghiệm, không tạo mới.
-
-Bộ dữ liệu bám theo học kỳ đang hoạt động 2026.1 và không chứa ràng buộc môn
-tiên quyết/song hành (hai nghiệp vụ này đã được loại bỏ khỏi hệ thống).
 """
 
 from __future__ import annotations
@@ -23,22 +16,29 @@ from dataclasses import dataclass
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.entity import (
+    AttendanceRecord,
     CourseSection,
+    GradeComponent,
     Lecturer,
+    Receipt,
     Registration,
     Role,
     Room,
-    Semester,
     Student,
+    StudentGrade,
     Subject,
+    TuitionInvoice,
+    TuitionInvoiceItem,
     User,
+    WeekType,
 )
+from app.entity.catalog.course_section import active_weeks_of
 from app.security.password import hash_password
 
 TEST_PASSWORD = "123456"
-SEMESTER_CODE = "2026.1"
 
 
 @dataclass(frozen=True)
@@ -79,6 +79,7 @@ class SectionSpec:
     start_week: int
     end_week: int
     max_capacity: int
+    week_type: WeekType = WeekType.ALL
     student_codes: tuple[str, ...] = ()
 
 
@@ -88,10 +89,10 @@ ROOMS: tuple[RoomSpec, ...] = (
 )
 
 SUBJECTS: tuple[SubjectSpec, ...] = (
-    SubjectSpec("TST101", "Kiểm thử phần mềm", 3, "Môn học dùng cho bộ dữ liệu Feature 10"),
-    SubjectSpec("TST102", "Quản trị cơ sở dữ liệu", 4, "Môn học dùng cho bộ dữ liệu Feature 10"),
-    SubjectSpec("TST103", "Kiến trúc hệ thống", 3, "Môn học dùng cho bộ dữ liệu Feature 10"),
-    SubjectSpec("TST104", "Thực hành tích hợp", 2, "Môn học dùng cho bộ dữ liệu Feature 10"),
+    SubjectSpec("TST101", "Kiểm thử phần mềm", 3, "Môn học dùng cho bộ dữ liệu thử nghiệm"),
+    SubjectSpec("TST102", "Quản trị cơ sở dữ liệu", 4, "Môn học dùng cho bộ dữ liệu thử nghiệm"),
+    SubjectSpec("TST103", "Kiến trúc hệ thống", 3, "Môn học dùng cho bộ dữ liệu thử nghiệm"),
+    SubjectSpec("TST104", "Thực hành tích hợp", 2, "Môn học dùng cho bộ dữ liệu thử nghiệm"),
 )
 
 LECTURERS: tuple[AccountSpec, ...] = (
@@ -140,10 +141,10 @@ STUDENTS: tuple[AccountSpec, ...] = (
 
 SECTIONS: tuple[SectionSpec, ...] = (
     SectionSpec("TST-S01", "TST101", "TGV001", "TST-101", 2, 1, 3, 1, 15, 40),
-    SectionSpec("TST-S02", "TST102", "TGV002", "TST-101", 3, 4, 6, 1, 15, 40),
+    SectionSpec("TST-S02", "TST102", "TGV002", "TST-101", 3, 4, 5, 1, 15, 40),
     SectionSpec("TST-S03", "TST103", "TGV001", "TST-102", 4, 1, 3, 1, 15, 1),
-    SectionSpec("TST-S04", "TST104", "TGV002", "TST-101", 5, 7, 9, 1, 15, 40),
-    SectionSpec("TST-S05", "TST101", "TGV001", "TST-102", 6, 10, 12, 1, 15, 40),
+    SectionSpec("TST-S04", "TST104", "TGV002", "TST-101", 5, 6, 8, 1, 15, 40),
+    SectionSpec("TST-S05", "TST101", "TGV001", "TST-102", 6, 9, 10, 1, 15, 20),
 )
 
 REGISTRATIONS: dict[str, tuple[str, ...]] = {
@@ -233,7 +234,6 @@ def _get_or_create_section(
     subjects: dict[str, Subject],
     lecturers: dict[str, Lecturer],
     rooms: dict[str, Room],
-    semester: Semester,
 ) -> CourseSection:
     section = db.scalars(
         select(CourseSection).where(CourseSection.section_code == spec.code)
@@ -242,7 +242,6 @@ def _get_or_create_section(
         section = CourseSection(section_code=spec.code, current_enrollment=0)
         db.add(section)
     section.subject_id = subjects[spec.subject_code].id
-    section.semester_id = semester.id
     section.lecturer_id = lecturers[spec.lecturer_code].id
     section.room_id = rooms[spec.room_code].id
     section.day_of_week = spec.day_of_week
@@ -250,6 +249,7 @@ def _get_or_create_section(
     section.end_period = spec.end_period
     section.start_week = spec.start_week
     section.end_week = spec.end_week
+    section.week_type = spec.week_type
     section.max_capacity = spec.max_capacity
     db.flush()
     return section
@@ -280,12 +280,11 @@ def _recompute_enrollment(db: Session, sections: list[CourseSection]) -> None:
 def _assert_no_conflicts(sections: list[CourseSection]) -> None:
     for index, first in enumerate(sections):
         for second in sections[index + 1 :]:
-            if first.semester_id != second.semester_id:
-                continue
             if first.day_of_week != second.day_of_week:
                 continue
-            week_overlap = (
-                first.start_week <= second.end_week and second.start_week <= first.end_week
+            week_overlap = bool(
+                active_weeks_of(first.start_week, first.end_week, first.week_type)
+                & active_weeks_of(second.start_week, second.end_week, second.week_type)
             )
             period_overlap = (
                 first.start_period <= second.end_period and second.start_period <= first.end_period
@@ -321,6 +320,26 @@ def cleanup(db: Session) -> dict[str, int]:
     )
     user_ids = list(db.scalars(select(User.id).where(User.username.in_(usernames))))
 
+    if section_ids:
+        comp_ids = list(
+            db.scalars(select(GradeComponent.id).where(GradeComponent.section_id.in_(section_ids)))
+        )
+        if comp_ids:
+            db.execute(delete(StudentGrade).where(StudentGrade.component_id.in_(comp_ids)))
+            db.execute(delete(GradeComponent).where(GradeComponent.id.in_(comp_ids)))
+        db.execute(delete(AttendanceRecord).where(AttendanceRecord.section_id.in_(section_ids)))
+
+    if student_ids:
+        db.execute(delete(StudentGrade).where(StudentGrade.student_id.in_(student_ids)))
+        db.execute(delete(AttendanceRecord).where(AttendanceRecord.student_id.in_(student_ids)))
+        inv_ids = list(
+            db.scalars(select(TuitionInvoice.id).where(TuitionInvoice.student_id.in_(student_ids)))
+        )
+        db.execute(delete(Receipt).where(Receipt.student_id.in_(student_ids)))
+        if inv_ids:
+            db.execute(delete(TuitionInvoiceItem).where(TuitionInvoiceItem.invoice_id.in_(inv_ids)))
+            db.execute(delete(TuitionInvoice).where(TuitionInvoice.id.in_(inv_ids)))
+
     removed = {"registrations": 0, "sections": 0, "subjects": 0, "accounts": 0, "rooms": 0}
     if section_ids or student_ids:
         result = db.execute(
@@ -354,12 +373,6 @@ def cleanup(db: Session) -> dict[str, int]:
 
 
 def seed(db: Session) -> dict[str, int]:
-    semester = db.scalars(select(Semester).where(Semester.semester_code == SEMESTER_CODE)).first()
-    if semester is None:
-        raise RuntimeError(
-            f"Không tìm thấy học kỳ {SEMESTER_CODE}. Hãy chạy python -m scripts.seed trước."
-        )
-
     rooms = {spec.code: _get_or_create_room(db, spec) for spec in ROOMS}
     subjects = {spec.code: _get_or_create_subject(db, spec) for spec in SUBJECTS}
 
@@ -375,7 +388,7 @@ def seed(db: Session) -> dict[str, int]:
 
     sections: dict[str, CourseSection] = {}
     for spec in SECTIONS:
-        sections[spec.code] = _get_or_create_section(db, spec, subjects, lecturers, rooms, semester)
+        sections[spec.code] = _get_or_create_section(db, spec, subjects, lecturers, rooms)
 
     for student_code, section_codes in REGISTRATIONS.items():
         for section_code in section_codes:
@@ -395,10 +408,8 @@ def seed(db: Session) -> dict[str, int]:
     }
 
 
-def print_summary(summary: dict[str, int], semester: Semester | None = None) -> None:
-    print("Bộ dữ liệu thử nghiệm Feature 10 đã sẵn sàng.")
-    if semester is not None:
-        print(f"  Học kỳ: {semester.semester_code} ({semester.name})")
+def print_summary(summary: dict[str, int]) -> None:
+    print(f"Bộ dữ liệu thử nghiệm đã sẵn sàng (Học kỳ {settings.semester_code}).")
     print(
         "  Phòng: {rooms} · Môn: {subjects} · Giảng viên: {lecturers} · "
         "Sinh viên: {students} · Lớp: {sections} · Đăng ký: {registrations}".format(**summary)
@@ -424,10 +435,7 @@ def main() -> None:
             removed = cleanup(db)
             print(f"Đã dọn bộ dữ liệu cũ: {removed}")
         summary = seed(db)
-        semester = db.scalars(
-            select(Semester).where(Semester.semester_code == SEMESTER_CODE)
-        ).first()
-        print_summary(summary, semester)
+        print_summary(summary)
 
 
 if __name__ == "__main__":

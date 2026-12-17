@@ -1,22 +1,21 @@
 # Quy tắc Kiến trúc & Giao diện Frontend
 
-- **Công nghệ**: React 19, TypeScript, Vite, Ant Design 5, React Router 7, Axios, TanStack Query 5.
-- **Cấu trúc thư mục**:
-  - Các phân hệ nghiệp vụ đặt tại `src/modules/{auth,catalog,registration,timetable,tuition}`.
-  - Khung ứng dụng và định tuyến đặt tại `src/app/`; thành phần dùng chung (API client, kiểu dữ liệu, giao diện, tiện ích) đặt tại `src/shared/`.
-- **Kết nối API**:
-  - `baseURL` mặc định là `/api`. Mọi đường dẫn gọi từ `api` client đều viết tương đối so với `/api`.
-  - Không tự suy đoán tên trường dữ liệu; luôn sử dụng kiểu từ `src/shared/api/api-types.ts` (đồng bộ 100% với `contracts/api-types.ts` và `contracts/openapi.yaml`).
+- **Công nghệ**: React 19, TypeScript (strict), Vite 6, Ant Design 5, React Router 7, Axios, TanStack Query 5.
+- **Cấu trúc thư mục**: Phân hệ nghiệp vụ tại `src/modules/{auth,catalog,registration,timetable,tuition}`; khung ứng dụng & router tại `src/app/App.tsx`; API client, `queryClient`, kiểu dữ liệu và hook dùng chung tại `src/shared/`.
+- **Định tuyến (Routing) & Phân quyền**:
+  - `/` chuyển hướng thẳng về `/login`; `/courses` là trang tra cứu môn học công khai (không cần đăng nhập).
+  - `/app/*` yêu cầu đăng nhập, tách bạch rõ `404` (`NotFoundPage` cho đường dẫn không tồn tại) và `403` (`AccessDenied` cho đường dẫn hợp lệ của vai trò khác). Route `/app/sections/:sectionId/students` chỉ cho phép `ADMIN` và `LECTURER`.
+- **Kết nối API, Cache phiên & Hợp đồng kiểu**:
+  - `baseURL` mặc định là `/api`; token JWT lưu tại `sessionStorage["qldt.token"]`.
+  - `queryClient` dùng chung từ `src/shared/api/queryClient.ts`; gọi `queryClient.clear()` trong `login()`, `logout()` và `handleUnauthorized()`, đồng thời gắn `user?.userId` vào `queryKey` của mọi dữ liệu cá nhân.
+  - Sử dụng kiểu từ `src/shared/api/api-types.ts` (đồng bộ 100% với `contracts/api-types.ts` và `contracts/openapi.yaml`).
 - **Quy tắc hiển thị & Nghiệp vụ**:
-  - **Một học kỳ duy nhất (`2026.1`)**: Các màn hình danh mục lớp, đăng ký lớp, thời khóa biểu và học phí tự động gắn với học kỳ hiện tại và hiển thị bằng nhãn (`Tag`) cố định, không dùng ô chọn chuyển đổi nhiều học kỳ.
-  - **Hiển thị giảng viên**: Màn hình Đăng ký lớp (bảng lớp, giỏ, thời khóa biểu dự kiến, bộ lọc `lecturerKeyword`), Lớp đã đăng ký và Thời khóa biểu của sinh viên đều hiển thị tên giảng viên phụ trách.
-  - **Tối ưu gọi API**: Ô tìm kiếm dùng `useDebouncedValue`; `QueryClient` mặc định `staleTime` 15 giây, riêng danh sách lớp (`sections`) luôn `staleTime: 0` để sĩ số không lỗi thời.
-  - **Thuật ngữ thống nhất**: Sử dụng **"Đăng ký lớp"** cho chức năng đăng ký lớp học phần (`/app/sections`).
-  - **Danh sách sinh viên lớp (UC003 & UC009)**: Màn hình `SectionRosterPage` (`/app/sections/:sectionId/students`) phục vụ cả Giảng viên phụ trách (kèm tab Điểm danh, Bảng điểm, Xuất Excel) và Admin (truy cập qua nút **"Danh sách SV"** tại `AdminCatalogPage`).
-  - **Học phí & Biên lai**:
-    - Sinh viên (`/app/tuition` – `StudentTuitionPage`): Xem tổng học phí, chi tiết môn học theo TCHP, thanh toán một lần trực tuyến, danh sách hóa đơn đã nộp và tải PDF biên lai.
-    - Quản trị viên (`/app/tuition/manage` – `AdminTuitionPage`): Xem thống kê thu học phí toàn kỳ, phát hành/cập nhật hóa đơn hàng loạt, quản lý bảng đơn giá.
+  - **Học kỳ mặc định (`2026.2`)**: Hiển thị nhãn cố định `2026.2 · Học kỳ 2 năm học 2026-2027` (20 tuần), lưới thời khóa biểu `6 ngày (Thứ 2..Thứ 7) × 10 tiết (1..10)`, hỗ trợ lịch `ALL` (hàng tuần), `ODD` (tuần lẻ), `EVEN` (tuần chẵn); mặc định hiển thị tuần `1` nếu `currentWeek` ngoài kỳ (`null`).
+  - **Thuật ngữ & Giảng viên**: Thống nhất tên hệ thống **"Hệ thống Quản lý và Đăng ký Lớp"** và mục **"Đăng ký lớp"** (`/app/sections`). Luôn hỗ trợ lọc `lecturerKeyword` và hiển thị họ tên giảng viên trên bảng lớp, giỏ đăng ký, TKB dự kiến, lớp đã đăng ký và TKB tuần của sinh viên.
+  - **Giỏ đăng ký & Quản trị**: Cảnh báo giới hạn `12–24 TC` trên giỏ tính theo tín chỉ dự kiến (`registeredCredits + cartCredits`) và gửi đăng ký tuần tự; ô `maxCapacity` khi xếp lịch giới hạn động theo sức chứa phòng đang chọn; các ô tìm kiếm dùng `useDebouncedValue`.
+  - **Danh sách SV & Học vụ (`/app/sections/:sectionId/students`)**: `ADMIN` xem danh sách SV từ nút **"Danh sách SV"** (và có quyền xóa cascade lớp đã mở); `LECTURER` phụ trách lớp có thêm tab Điểm danh, Bảng điểm và Xuất Excel.
+  - **Học phí & Biên lai**: Sinh viên (`/app/tuition`) xem chi tiết học phí theo TCHP, thanh toán **một lần** toàn bộ dư nợ, xem biên lai và tải PDF; Admin (`/app/tuition/manage`) xem thống kê, phát hành hóa đơn hàng loạt và quản lý đơn giá.
 - **Xử lý lỗi & Trạng thái**:
-  - Rẽ nhánh xử lý lỗi dựa trên mã `error` trong `ErrorResponse`, không dựa vào chuỗi `message`. Gắn chi tiết lỗi `VALIDATION_ERROR` (`details[]`) vào đúng trường trên biểu mẫu.
-  - Tuyệt đối không tự tính toán hoặc cập nhật lạc quan (`optimistic update`) sĩ số lớp ở phía client; luôn gọi `invalidateQueries` / `refetch` sau khi thao tác thành công.
-  - Lỗi `401` xóa token và chuyển hướng về `/login`; lỗi `403` giữ nguyên phiên đăng nhập và hiển thị thông báo không đủ quyền.
+  - `readApiError()` chuẩn hóa `details` luôn là mảng `FieldError[]`; phân nhánh lỗi theo mã `error` của `ErrorResponse` và gắn `VALIDATION_ERROR.details[]` vào trường form tương ứng.
+  - Không cập nhật lạc quan (`optimistic update`) sĩ số lớp ở client; luôn `invalidateQueries` / `refetch` sau khi ghi (kể cả `["grade-components", section.id]` và `["catalog", "lookups"]`).
+  - HTTP `401` phát sự kiện `qldt:unauthorized` xóa phiên + cache và đưa về `/login`; HTTP `403` giữ nguyên phiên và hiển thị thông báo/màn hình từ chối truy cập.

@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from functools import lru_cache
 
 from pydantic import Field, model_validator
@@ -12,7 +13,7 @@ class Settings(BaseSettings):
         env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore"
     )
 
-    app_name: str = "Hệ thống Quản lý & Đăng ký Học phần"
+    app_name: str = "Hệ thống Quản lý và Đăng ký Lớp"
     environment: str = "dev"  # dev | test | prod
 
     database_url: str = ""
@@ -26,6 +27,13 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_seconds: int = 3600  # theo quy ước API: token sống 3600 giây, không refresh
 
+    # Cấu hình học kỳ mặc định duy nhất 2026.2 (đã loại bỏ bảng SEMESTERS)
+    semester_code: str = "2026.2"
+    semester_name: str = "Học kỳ 2 năm học 2026-2027"
+    semester_start_date: date = date(2026, 12, 14)  # Thứ Hai tuần 1
+    semester_num_weeks: int = Field(default=20, ge=1, le=52)
+    max_periods_per_day: int = Field(default=10, ge=1, le=16)
+
     min_credits_per_semester: int = 12
     max_credits_per_semester: int = Field(default=24, ge=1)
 
@@ -33,6 +41,17 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Ho_Chi_Minh"  # +07:00
     receipt_logo_path: str | None = None
     receipt_font_path: str | None = None
+
+    @property
+    def semester_end_date(self) -> date:
+        return self.semester_start_date + timedelta(days=self.semester_num_weeks * 7 - 1)
+
+    def week_of_semester(self, day: date) -> int | None:
+        """Tuần thứ mấy trong học kỳ mặc định (1..semester_num_weeks); None nếu ngoài học kỳ."""
+        if day < self.semester_start_date or day > self.semester_end_date:
+            return None
+        week = (day - self.semester_start_date).days // 7 + 1
+        return week if 1 <= week <= self.semester_num_weeks else None
 
     @model_validator(mode="after")
     def validate_credit_limits_and_database_url(self) -> "Settings":

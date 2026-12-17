@@ -14,6 +14,7 @@ import {
   type ApiErrorBody,
   type AuthUser,
 } from "../../shared/api/client";
+import { queryClient } from "../../shared/api/queryClient";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -46,8 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         const body = readApiError(error);
-        if (body?.status === 401) clearSession();
-        else if (active) setAuthError(body);
+        if (body?.status === 401) {
+          clearSession();
+          queryClient.clear();
+        } else if (active) {
+          setAuthError(body);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -61,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     function handleUnauthorized() {
       clearSession();
+      queryClient.clear();
       setUser(null);
       setAuthError(undefined);
     }
@@ -70,12 +76,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function login(username: string, password: string) {
+    queryClient.clear();
     setUser(await signIn(username, password));
     setAuthError(undefined);
   }
 
   function logout() {
     clearSession();
+    queryClient.clear();
     setUser(null);
     setAuthError(undefined);
   }

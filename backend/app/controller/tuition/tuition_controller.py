@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Body, Query, Response, status
 
 from app.controller.pagination import Pagination
 from app.core.database import DbSession
@@ -15,6 +15,7 @@ from app.dto.tuition.tuition import (
     ReceiptDto,
     TuitionInvoiceDto,
     TuitionRateCreateRequest,
+    TuitionRateOptionsResponse,
     TuitionRateResponse,
     TuitionRateUpdateRequest,
     TuitionSummaryDto,
@@ -34,12 +35,8 @@ router.include_router(receipt_router)
 
 
 @student_router.get("/tuition/me", response_model=TuitionInvoiceDto)
-def get_my_tuition(
-    user: StudentUser,
-    db: DbSession,
-    semester_id: Annotated[int | None, Query(alias="semesterId", ge=1)] = None,
-):
-    return TuitionService(db).get_student_tuition(user, semester_id)
+def get_my_tuition(user: StudentUser, db: DbSession):
+    return TuitionService(db).get_student_tuition(user)
 
 
 @student_router.post(
@@ -50,15 +47,20 @@ def make_payment(request: PaymentCreateRequest, user: StudentUser, db: DbSession
 
 
 @receipt_router.get("/me", response_model=ItemList[ReceiptDto])
-def list_my_receipts(
-    user: StudentUser,
-    db: DbSession,
-    semester_id: Annotated[int | None, Query(alias="semesterId", ge=1)] = None,
-):
-    return ItemList(items=TuitionService(db).list_student_receipts(user, semester_id))
+def list_my_receipts(user: StudentUser, db: DbSession):
+    return ItemList(items=TuitionService(db).list_student_receipts(user))
 
 
-@receipt_router.get("/{receipt_id}/pdf")
+@receipt_router.get(
+    "/{receipt_id}/pdf",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+            "description": "Tệp PDF biên lai thu học phí",
+        }
+    },
+)
 def download_receipt_pdf(receipt_id: int, user: CurrentUser, db: DbSession):
     receipt = TuitionService(db).get_receipt(user, receipt_id)
     content = render_receipt_pdf(receipt.model_dump(by_alias=True, mode="json"))
@@ -76,12 +78,13 @@ def get_receipt(receipt_id: int, user: CurrentUser, db: DbSession):
 
 
 @admin_router.get("/tuition-rates", response_model=ItemList[TuitionRateResponse])
-def list_tuition_rates(
-    _admin: AdminUser,
-    db: DbSession,
-    semester_id: Annotated[int | None, Query(alias="semesterId", ge=1)] = None,
-):
-    return ItemList(items=TuitionService(db).list_rates(semester_id))
+def list_tuition_rates(_admin: AdminUser, db: DbSession):
+    return ItemList(items=TuitionService(db).list_rates())
+
+
+@admin_router.get("/tuition-rates/options", response_model=TuitionRateOptionsResponse)
+def list_tuition_rate_options(_admin: AdminUser, db: DbSession):
+    return TuitionService(db).rate_options()
 
 
 @admin_router.post(
@@ -100,14 +103,22 @@ def update_tuition_rate(
     return TuitionService(db).update_rate(rate_id, request)
 
 
-@admin_router.delete("/tuition-rates/{rate_id}", status_code=status.HTTP_204_NO_CONTENT)
+@admin_router.delete(
+    "/tuition-rates/{rate_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
 def delete_tuition_rate(rate_id: int, _admin: AdminUser, db: DbSession):
     TuitionService(db).delete_rate(rate_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @admin_router.post("/tuition/invoices/generate", response_model=InvoiceGenerateResult)
-def generate_tuition_invoices(request: InvoiceGenerateRequest, _admin: AdminUser, db: DbSession):
+def generate_tuition_invoices(
+    _admin: AdminUser,
+    db: DbSession,
+    request: InvoiceGenerateRequest = Body(default_factory=InvoiceGenerateRequest),
+):
     return TuitionService(db).generate_invoices(request)
 
 
@@ -116,17 +127,12 @@ def list_tuition_invoices(
     _admin: AdminUser,
     db: DbSession,
     paging: Pagination,
-    semester_id: Annotated[int, Query(alias="semesterId", ge=1)],
     invoice_status: Annotated[InvoiceStatus | None, Query(alias="status")] = None,
     student_code: Annotated[str | None, Query(alias="studentCode")] = None,
 ):
-    return TuitionService(db).list_admin_invoices(semester_id, invoice_status, student_code, paging)
+    return TuitionService(db).list_admin_invoices(invoice_status, student_code, paging)
 
 
 @admin_router.get("/tuition/reports/summary", response_model=TuitionSummaryDto)
-def tuition_summary(
-    _admin: AdminUser,
-    db: DbSession,
-    semester_id: Annotated[int, Query(alias="semesterId", ge=1)],
-):
-    return TuitionService(db).get_summary(semester_id)
+def tuition_summary(_admin: AdminUser, db: DbSession):
+    return TuitionService(db).get_summary()

@@ -156,7 +156,7 @@ def render_receipt_pdf(receipt: dict[str, Any]) -> bytes:
         bottomMargin=14 * mm,
         pageCompression=0,
         title=f"Biên lai {data['receiptNo']}",
-        author="Hệ thống quản lý đào tạo",
+        author="Hệ thống Quản lý và Đăng ký Lớp",
     )
     story: list[Any] = [
         Table(

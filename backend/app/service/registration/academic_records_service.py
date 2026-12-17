@@ -6,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError, field_error
 from app.core.timeutil import today_vn
@@ -21,7 +22,7 @@ from app.dto.registration.academic_records import (
     round_final_score,
 )
 from app.entity.auth.user import User
-from app.entity.catalog.course_section import CourseSection
+from app.entity.catalog.course_section import CourseSection, active_weeks_of
 from app.entity.registration.attendance import (
     AttendanceStatus as AttendanceStatusEntity,
 )
@@ -40,7 +41,9 @@ class AcademicRecordsService:
         self.records = AcademicRecordsRepository(db)
         self.lecturers = LecturerRepository(db)
 
-    def _section(self, user: User, section_id: int) -> CourseSection:
+    def _section(self, user: User, section_id: int, *, for_update: bool = False) -> CourseSection:
+        if for_update:
+            self.sections.get_by_id_for_update(section_id)
         section = self.sections.get_by_id(section_id)
         if section is None:
             raise AppError(ErrorCode.NOT_FOUND)
@@ -49,17 +52,9 @@ class AcademicRecordsService:
             raise AppError(ErrorCode.FORBIDDEN)
         return section
 
-    @staticmethod
-    def _validate_class_date(section: CourseSection, class_date: date) -> None:
-        first_date = section.semester.start_date + timedelta(days=section.day_of_week - 2)
-        offset = (class_date - first_date).days
-        week_index = offset // 7 + 1
-        if (
-            offset < 0
-            or offset % 7 != 0
-            or week_index < section.start_week
-            or week_index > section.end_week
-        ):
+    @classmethod
+    def _validate_class_date(cls, section: CourseSection, class_date: date) -> None:
+        if class_date not in set(cls._class_dates(section)):
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
                 details=[
@@ -109,7 +104,7 @@ class AcademicRecordsService:
     def save_attendance(
         self, user: User, section_id: int, request: AttendanceUpdateRequest
     ) -> AttendanceSheet:
-        section = self._section(user, section_id)
+        section = self._section(user, section_id, for_update=True)
         self._validate_class_date(section, request.class_date)
         registrations = self.records.list_roster(section_id)
         roster_ids = {registration.student.id for registration in registrations}
@@ -138,7 +133,7 @@ class AcademicRecordsService:
     def configure_grade_components(
         self, section_id: int, request: GradeComponentsRequest
     ) -> list[GradeComponent]:
-        section = self.sections.get_by_id(section_id)
+        section = self.sections.get_by_id_for_update(section_id)
         if section is None:
             raise AppError(ErrorCode.NOT_FOUND)
         current = self.records.list_components(section_id)
@@ -235,7 +230,7 @@ class AcademicRecordsService:
         )
 
     def save_grades(self, user: User, section_id: int, request: GradeUpdateRequest) -> GradeBook:
-        self._section(user, section_id)
+        self._section(user, section_id, for_update=True)
         registrations = self.records.list_roster(section_id)
         roster_ids = {registration.student.id for registration in registrations}
         components = self.records.list_components(section_id)
@@ -361,11 +356,9 @@ class AcademicRecordsService:
 
     @staticmethod
     def _class_dates(section: CourseSection) -> list[date]:
-        first_date = section.semester.start_date + timedelta(days=section.day_of_week - 2)
-        return [
-            first_date + timedelta(weeks=week - 1)
-            for week in range(section.start_week, section.end_week + 1)
-        ]
+        first_date = settings.semester_start_date + timedelta(days=section.day_of_week - 2)
+        weeks = sorted(active_weeks_of(section.start_week, section.end_week, section.week_type))
+        return [first_date + timedelta(weeks=week - 1) for week in weeks]
 
     @staticmethod
     def _style_header(sheet) -> None:

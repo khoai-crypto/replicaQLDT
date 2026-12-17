@@ -1,14 +1,8 @@
-from datetime import date
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from pydantic import Field, ValidationInfo, field_validator
-
+from app.core.config import settings
 from app.dto.common import CamelModel, VNDateTime
-
-
-class SemesterRef(CamelModel):
-    id: int
-    semester_code: str
-    name: str
+from app.entity.catalog.course_section import WeekType, active_weeks_of
 
 
 class SubjectRef(CamelModel):
@@ -31,26 +25,12 @@ class RoomRef(CamelModel):
     capacity: int
 
 
-class Semester(CamelModel):
-    id: int
-    semester_code: str
-    name: str
-    start_date: date
-    end_date: date
-    num_weeks: int
-
-
-class CurrentSemester(Semester):
-    current_week: int | None  # null nếu hôm nay nằm ngoài học kỳ
-
-
 class Lookups(CamelModel):
-    """Dữ liệu cho các ô chọn của form thêm / sửa lớp học phần."""
+    """Dữ liệu cho các ô chọn của form thêm / sửa lớp học phần (mặc định kỳ 2026.2)."""
 
     subjects: list[SubjectRef]
     lecturers: list[LecturerRef]
     rooms: list[RoomRef]
-    semesters: list[Semester]
 
 
 class Subject(CamelModel):
@@ -59,7 +39,7 @@ class Subject(CamelModel):
     name: str
     credits: int
     description: str | None
-    section_count: int = 0  # số lớp học phần đã mở; Service gán
+    section_count: int = 0
 
 
 class SubjectCreateRequest(CamelModel):
@@ -81,7 +61,6 @@ class Section(CamelModel):
     id: int
     section_code: str
     subject: SubjectRef
-    semester: SemesterRef
     lecturer: LecturerRef
     room: RoomRef
     day_of_week: int
@@ -89,28 +68,28 @@ class Section(CamelModel):
     end_period: int
     start_week: int
     end_week: int
+    week_type: WeekType = WeekType.ALL
     max_capacity: int
     current_enrollment: int
     remaining_seats: int
     full: bool
-    registered_by_me: bool | None = None  # chỉ có giá trị khi role = STUDENT
+    registered_by_me: bool | None = None
 
 
 class _SectionBody(CamelModel):
-    """Các trường chung của yêu cầu thêm / sửa lớp học phần."""
+    """Các trường chung của yêu cầu thêm / sửa lớp học phần (học kỳ mặc định 2026.2)."""
 
     subject_id: int
-    semester_id: int
     lecturer_id: int
     room_id: int
-    day_of_week: int = Field(ge=2, le=8)
-    start_period: int = Field(ge=1, le=12)
-    end_period: int = Field(ge=1, le=12)
-    start_week: int = Field(ge=1)
-    end_week: int = Field(ge=1)
+    day_of_week: int = Field(ge=2, le=7)
+    start_period: int = Field(ge=1, le=10)
+    end_period: int = Field(ge=1, le=10)
+    start_week: int = Field(ge=1, le=settings.semester_num_weeks)
+    end_week: int = Field(ge=1, le=settings.semester_num_weeks)
+    week_type: WeekType = WeekType.ALL
     max_capacity: int = Field(ge=1)
 
-    # Validator gắn vào đúng trường để lỗi trả về details[].field = "endPeriod" / "endWeek"
     @field_validator("end_period")
     @classmethod
     def _end_period_after_start(cls, v: int, info: ValidationInfo) -> int:
@@ -127,13 +106,21 @@ class _SectionBody(CamelModel):
             raise ValueError("Tuần kết thúc phải lớn hơn hoặc bằng tuần bắt đầu")
         return v
 
+    @model_validator(mode="after")
+    def _has_active_week(self) -> "_SectionBody":
+        if not active_weeks_of(self.start_week, self.end_week, self.week_type):
+            raise ValueError(
+                "Khoảng tuần học không chứa buổi học nào khớp với kiểu tuần chẵn/lẻ đã chọn"
+            )
+        return self
+
 
 class SectionCreateRequest(_SectionBody):
     section_code: str = Field(min_length=1, max_length=20)
 
 
 class SectionUpdateRequest(_SectionBody):
-    """Không có sectionCode. Nếu lớp đã có đăng ký, subjectId và semesterId phải giữ nguyên."""
+    """Không có sectionCode. Nếu lớp đã có sinh viên đăng ký, subjectId phải giữ nguyên."""
 
 
 class SectionStudent(CamelModel):
