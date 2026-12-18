@@ -1,19 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  App,
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Empty,
-  Input,
-  Select,
-  Spin,
-  Table,
-  Tag,
-  message,
-} from "antd";
+import { App, Alert, Button, Card, Checkbox, Empty, Input, Select, Spin, Table, Tag, message } from "antd";
 import {
   CalendarOutlined,
   DeleteOutlined,
@@ -23,19 +10,14 @@ import {
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import api, { readApiError, requireItems } from "../../shared/api/client";
-import {
-  DAY_COLUMNS,
-  DEFAULT_SEMESTER_CODE,
-  DEFAULT_SEMESTER_LABEL,
-  MAX_PERIODS_PER_DAY,
-  formatWeeks,
-  weeksOverlap,
-} from "../../shared/api/queryClient";
 import { useAuth } from "../auth/AuthContext";
 import { useDebouncedValue } from "../../shared/hooks/useDebouncedValue";
-import type { ItemList, Registration, Section } from "../../shared/api/api-types";
+import type { Registration, Section, Semester } from "../../shared/api/api-types";
 import { fetchSections } from "./catalogApi";
 
+interface ItemsResponse<T> {
+  items: T[];
+}
 type Shift = "MORNING" | "AFTERNOON" | undefined;
 
 const pageSize = 10;
@@ -48,10 +30,12 @@ const days: Record<number, string> = {
   5: "Thứ 5",
   6: "Thứ 6",
   7: "Thứ 7",
+  8: "Chủ nhật",
 };
+const dayColumns = [2, 3, 4, 5, 6, 7, 8];
 
 function scheduleLabel(section: Section) {
-  return `${days[section.dayOfWeek] ?? `Thứ ${section.dayOfWeek}`} · Tiết ${section.startPeriod}-${section.endPeriod} · Tuần ${formatWeeks(section.startWeek, section.endWeek, section.weekType)}`;
+  return `${days[section.dayOfWeek] ?? `Thứ ${section.dayOfWeek}`} · Tiết ${section.startPeriod}-${section.endPeriod} · Tuần ${section.startWeek}-${section.endWeek}`;
 }
 
 function overlaps(a: Section, b: Section) {
@@ -59,17 +43,40 @@ function overlaps(a: Section, b: Section) {
     a.dayOfWeek === b.dayOfWeek &&
     a.startPeriod <= b.endPeriod &&
     b.startPeriod <= a.endPeriod &&
-    weeksOverlap(a.startWeek, a.endWeek, a.weekType, b.startWeek, b.endWeek, b.weekType)
+    a.startWeek <= b.endWeek &&
+    b.startWeek <= a.endWeek
   );
+}
+
+async function fetchAllSections(params: {
+  semesterId: number;
+  keyword?: string;
+  lecturerKeyword?: string;
+}): Promise<Section[]> {
+  const size = 100;
+  const firstPage = await fetchSections({ ...params, page: 1, size });
+  const remainingPages = await Promise.all(
+    Array.from({ length: Math.max(0, firstPage.totalPages - 1) }, (_, index) =>
+      fetchSections({ ...params, page: index + 2, size }),
+    ),
+  );
+  return [firstPage, ...remainingPages].flatMap((page) => page.items);
 }
 
 function sectionIsConflicting(section: Section, sections: Section[]) {
   return sections.some((other) => other.id !== section.id && overlaps(section, other));
 }
 
+function sameSubject(a: Section, b: Section) {
+  return (
+    a.subject.id === b.subject.id ||
+    a.subject.subjectCode.toLocaleLowerCase("vi") === b.subject.subjectCode.toLocaleLowerCase("vi")
+  );
+}
+
 function errorDescription(error: unknown) {
   const body = readApiError(error);
-  const details = body?.details?.map((detail) => detail.message).filter(Boolean) ?? [];
+  const details = body?.details.map((detail) => detail.message).filter(Boolean) ?? [];
   return details.length ? details.join("; ") : body?.message;
 }
 
@@ -79,35 +86,40 @@ export default function SectionCatalogPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [unitKeyword, setUnitKeyword] = useState("");
   const [lecturerKeyword, setLecturerKeyword] = useState("");
   const debouncedSearch = useDebouncedValue(search);
-  const debouncedUnitKeyword = useDebouncedValue(unitKeyword);
   const debouncedLecturerKeyword = useDebouncedValue(lecturerKeyword);
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
   const [shift, setShift] = useState<Shift>();
+  const scheduleFilterActive = selectedDays.length > 0 || shift !== undefined;
   const [hideConflicts, setHideConflicts] = useState(false);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [cart, setCart] = useState<Section[]>([]);
   const [cartHydrated, setCartHydrated] = useState(false);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
-  const storageKey = user
-    ? `qldt_cart_sections_${DEFAULT_SEMESTER_CODE}_${user.studentCode ?? user.userId}`
-    : undefined;
+  const storageKey = user ? `qldt_cart_sections_${user.studentCode ?? user.userId}` : undefined;
+
+  const semestersQuery = useQuery({
+    queryKey: ["semesters"],
+    queryFn: async () =>
+      requireItems<Semester>((await api.get<ItemsResponse<Semester>>("/semesters")).data),
+  });
+  const currentSemester = semestersQuery.data?.[0];
+  const semesterId = currentSemester?.id;
 
   useEffect(() => {
-    if (!storageKey) return;
+    if (!storageKey || semesterId === undefined) return;
     setCartHydrated(false);
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) ?? "[]") as Section[];
-      setCart(Array.isArray(stored) ? stored.filter((item) => item && typeof item.id === "number") : []);
+      setCart(stored.filter((section) => section.semester.id === semesterId));
     } catch {
       setCart([]);
     } finally {
       setCartHydrated(true);
     }
-  }, [storageKey]);
+  }, [storageKey, semesterId]);
 
   useEffect(() => {
     if (!storageKey || !cartHydrated) return;
@@ -118,45 +130,65 @@ export default function SectionCatalogPage() {
   const sectionsQuery = useQuery({
     queryKey: [
       "sections",
-      user?.userId,
+      semesterId,
       page,
       debouncedSearch,
-      debouncedUnitKeyword,
       debouncedLecturerKeyword,
     ],
+    enabled: semesterId !== undefined && !scheduleFilterActive,
+    // Giữ danh sách cũ khi đổi trang/bộ lọc; sĩ số luôn được tải mới (staleTime 0).
     placeholderData: keepPreviousData,
     staleTime: 0,
     queryFn: () =>
       fetchSections({
+        semesterId: semesterId!,
         page,
         size: pageSize,
         keyword: debouncedSearch.trim() || undefined,
-        unitKeyword: debouncedUnitKeyword.trim() || undefined,
+        lecturerKeyword: debouncedLecturerKeyword.trim() || undefined,
+      }),
+  });
+  const scheduleSectionsQuery = useQuery({
+    queryKey: [
+      "sections",
+      semesterId,
+      "schedule-filter",
+      debouncedSearch,
+      debouncedLecturerKeyword,
+    ],
+    enabled: semesterId !== undefined && scheduleFilterActive,
+    queryFn: () =>
+      fetchAllSections({
+        semesterId: semesterId!,
+        keyword: debouncedSearch.trim() || undefined,
         lecturerKeyword: debouncedLecturerKeyword.trim() || undefined,
       }),
   });
   const registrationsQuery = useQuery({
-    queryKey: ["registrations", user?.userId],
+    queryKey: ["registrations", semesterId],
+    enabled: semesterId !== undefined,
     queryFn: async () =>
       requireItems<Registration>(
-        (await api.get<ItemList<Registration>>("/registrations/me")).data,
+        (await api.get<ItemsResponse<Registration>>("/registrations/me", { params: { semesterId } }))
+          .data,
       ),
   });
   const registeredSections = useMemo(
     () => (registrationsQuery.data ?? []).map((registration) => registration.section),
     [registrationsQuery.data],
   );
-  const registeredCredits = useMemo(
-    () => registeredSections.reduce((total, section) => total + section.subject.credits, 0),
-    [registeredSections],
-  );
-  const sections = sectionsQuery.data?.items ?? [];
-  const visibleSections = useMemo(
+  const sections = scheduleFilterActive
+    ? scheduleSectionsQuery.data ?? []
+    : sectionsQuery.data?.items ?? [];
+  const matchingSections = useMemo(
     () =>
       sections.filter((section) => {
         const dayMatches = !selectedDays.length || selectedDays.includes(section.dayOfWeek);
         const shiftMatches =
-          !shift || (shift === "MORNING" ? section.startPeriod <= 5 : section.endPeriod >= 6);
+          !shift ||
+          (shift === "MORNING"
+            ? section.startPeriod <= 6 && section.endPeriod >= 1
+            : section.startPeriod <= 12 && section.endPeriod >= 7);
         return (
           dayMatches &&
           shiftMatches &&
@@ -166,14 +198,21 @@ export default function SectionCatalogPage() {
       }),
     [hideConflicts, onlyAvailable, registeredSections, sections, selectedDays, shift],
   );
-
+  const visibleSections = scheduleFilterActive
+    ? matchingSections.slice((page - 1) * pageSize, page * pageSize)
+    : matchingSections;
+  const activeSectionsQuery = scheduleFilterActive ? scheduleSectionsQuery : sectionsQuery;
+  const totalItems = scheduleFilterActive
+    ? matchingSections.length
+    : sectionsQuery.data?.totalItems ?? 0;
+  const totalPages = scheduleFilterActive
+    ? Math.max(1, Math.ceil(matchingSections.length / pageSize))
+    : sectionsQuery.data?.totalPages ?? 1;
   const cartCredits = cart.reduce((total, section) => total + section.subject.credits, 0);
-  const projectedCredits = registeredCredits + cartCredits;
   const cartHasConflict = cart.some((section) =>
     sectionIsConflicting(section, [...registeredSections, ...cart]),
   );
-  const cartCreditsInvalid = projectedCredits > MAX_CREDITS;
-
+  const cartCreditsInvalid = cartCredits > MAX_CREDITS;
   const timetableItems = useMemo(() => {
     const items = [
       ...registeredSections.map((section) => ({
@@ -195,8 +234,8 @@ export default function SectionCatalogPage() {
 
   async function invalidateRegistrationQueries() {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["sections"] }),
-      queryClient.invalidateQueries({ queryKey: ["registrations"] }),
+      queryClient.invalidateQueries({ queryKey: ["sections", semesterId] }),
+      queryClient.invalidateQueries({ queryKey: ["registrations", semesterId] }),
       queryClient.invalidateQueries({ queryKey: ["timetable"] }),
       queryClient.invalidateQueries({ queryKey: ["tuition"] }),
     ]);
@@ -227,14 +266,19 @@ export default function SectionCatalogPage() {
   });
 
   function addToCart(section: Section) {
-    if (cart.some((item) => item.id === section.id)) return;
     if (
-      cart.some((item) => item.subject.id === section.subject.id) ||
-      registeredSections.some((item) => item.subject.id === section.subject.id)
+      section.registeredByMe ||
+      registeredSections.some((item) => sameSubject(item, section)) ||
+      cart.some((item) => sameSubject(item, section))
     ) {
-      messageApi.warning("Mỗi môn chỉ được đăng ký hoặc chọn một lớp trong học kỳ.");
+      messageApi.warning("Môn học này đã có trong danh sách đăng ký hoặc giỏ lớp!");
       return;
     }
+    if (sectionIsConflicting(section, [...registeredSections, ...cart])) {
+      messageApi.warning("Trùng lịch với lớp đã chọn!");
+      return;
+    }
+    if (cart.some((item) => item.id === section.id)) return;
     setCart((current) => [...current, section]);
     messageApi.success(`${section.sectionCode} đã được thêm vào giỏ.`);
   }
@@ -250,16 +294,19 @@ export default function SectionCatalogPage() {
   async function submitCart() {
     if (!cart.length || cartHasConflict || cartCreditsInvalid) return;
     setBatchSubmitting(true);
-    const successIds: number[] = [];
-    const failures: string[] = [];
-    for (const section of cart) {
-      try {
-        await api.post("/registrations", { sectionId: section.id });
-        successIds.push(section.id);
-      } catch (reason: unknown) {
-        failures.push(`${section.sectionCode}: ${errorDescription(reason) ?? "Không rõ nguyên nhân"}`);
-      }
-    }
+    const results = await Promise.allSettled(
+      cart.map((section) => api.post("/registrations", { sectionId: section.id })),
+    );
+    const successIds = cart
+      .filter((_section, index) => results[index].status === "fulfilled")
+      .map((section) => section.id);
+    const failures = results
+      .map((result, index) =>
+        result.status === "rejected"
+          ? `${cart[index].sectionCode}: ${errorDescription(result.reason) ?? "Không rõ nguyên nhân"}`
+          : undefined,
+      )
+      .filter(Boolean) as string[];
     setCart((current) => current.filter((section) => !successIds.includes(section.id)));
     if (storageKey && successIds.length === cart.length) localStorage.removeItem(storageKey);
     await invalidateRegistrationQueries();
@@ -271,7 +318,6 @@ export default function SectionCatalogPage() {
   }
   function resetFilters() {
     setSearch("");
-    setUnitKeyword("");
     setLecturerKeyword("");
     setSelectedDays([]);
     setShift(undefined);
@@ -285,10 +331,10 @@ export default function SectionCatalogPage() {
       title: "Mã lớp",
       dataIndex: "sectionCode",
       key: "sectionCode",
-      width: 115,
+      width: 120,
       render: (value: string) => <strong className="section-code">{value}</strong>,
     },
-    { title: "Mã học phần", dataIndex: ["subject", "subjectCode"], key: "subjectCode", width: 120 },
+    { title: "Mã học phần", dataIndex: ["subject", "subjectCode"], key: "subjectCode", width: 125 },
     {
       title: "Tên học phần",
       dataIndex: ["subject", "name"],
@@ -300,15 +346,15 @@ export default function SectionCatalogPage() {
     {
       title: "Lịch học",
       key: "schedule",
-      width: 165,
+      width: 175,
       render: (_, section) =>
         `${days[section.dayOfWeek] ?? `Thứ ${section.dayOfWeek}`} · Tiết ${section.startPeriod}-${section.endPeriod}`,
     },
     {
       title: "Tuần học",
       key: "weeks",
-      width: 115,
-      render: (_, section) => formatWeeks(section.startWeek, section.endWeek, section.weekType),
+      width: 95,
+      render: (_, section) => `${section.startWeek}-${section.endWeek}`,
     },
     { title: "Phòng", key: "room", width: 90, render: (_, section) => section.room.roomCode },
     {
@@ -321,7 +367,7 @@ export default function SectionCatalogPage() {
     {
       title: "Trạng thái chỗ",
       key: "capacity",
-      width: 130,
+      width: 135,
       render: (_, section) =>
         section.registeredByMe ? (
           <Tag color="blue">Đã đăng ký</Tag>
@@ -338,25 +384,24 @@ export default function SectionCatalogPage() {
       width: 145,
       render: (_, section) => {
         const inCart = cart.some((item) => item.id === section.id);
-        const sameSubject =
-          cart.some((item) => item.subject.id === section.subject.id) ||
-          registeredSections.some((item) => item.subject.id === section.subject.id);
+        const hasSameSubject = [...registeredSections, ...cart].some((item) =>
+          sameSubject(item, section),
+        );
         if (section.registeredByMe) return <Tag color="blue">Đã đăng ký</Tag>;
         return (
           <Button
             size="small"
             type={inCart ? "default" : "primary"}
             icon={inCart ? undefined : <PlusOutlined />}
-            disabled={batchSubmitting || section.full || inCart || sameSubject}
+            disabled={
+              section.full ||
+              inCart ||
+              registrationsQuery.isLoading ||
+              registrationsQuery.isError
+            }
             onClick={() => addToCart(section)}
           >
-            {section.full
-              ? "Hết chỗ"
-              : inCart
-                ? "Đã trong giỏ"
-                : sameSubject
-                  ? "Đã chọn môn"
-                  : "Thêm vào giỏ"}
+            {inCart ? "Đã trong giỏ" : hasSameSubject ? "Đã chọn môn" : "Thêm vào giỏ"}
           </Button>
         );
       },
@@ -368,7 +413,10 @@ export default function SectionCatalogPage() {
       {contextHolder}
       <div className="feature-toolbar registration-toolbar registration-filter-toolbar">
         <Tag icon={<CalendarOutlined />} color="processing">
-          {DEFAULT_SEMESTER_LABEL}
+          Học kỳ hiện tại:{" "}
+          {currentSemester
+            ? `${currentSemester.semesterCode} · ${currentSemester.name}`
+            : "2026.1"}
         </Tag>
         <Input
           allowClear
@@ -379,17 +427,6 @@ export default function SectionCatalogPage() {
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
-            setPage(1);
-          }}
-        />
-        <Input
-          allowClear
-          aria-label="Tìm Trường Viện Khoa"
-          className="unit-search"
-          placeholder="Trường / Viện / Khoa"
-          value={unitKeyword}
-          onChange={(event) => {
-            setUnitKeyword(event.target.value);
             setPage(1);
           }}
         />
@@ -410,8 +447,11 @@ export default function SectionCatalogPage() {
           className="day-filter"
           placeholder="Thứ trong tuần"
           value={selectedDays}
-          options={DAY_COLUMNS.map((day) => ({ value: day, label: days[day] }))}
-          onChange={setSelectedDays}
+          options={dayColumns.map((day) => ({ value: day, label: days[day] }))}
+          onChange={(value) => {
+            setSelectedDays(value);
+            setPage(1);
+          }}
         />
         <Select
           aria-label="Kíp học"
@@ -420,10 +460,13 @@ export default function SectionCatalogPage() {
           placeholder="Kíp sáng / chiều"
           value={shift}
           options={[
-            { value: "MORNING", label: "Kíp sáng · Tiết 1–5" },
-            { value: "AFTERNOON", label: "Kíp chiều · Tiết 6–10" },
+            { value: "MORNING", label: "Kíp sáng · Tiết 1–6" },
+            { value: "AFTERNOON", label: "Kíp chiều · Tiết 7–12" },
           ]}
-          onChange={setShift}
+          onChange={(value) => {
+            setShift(value);
+            setPage(1);
+          }}
         />
         <Button onClick={resetFilters}>Xóa bộ lọc</Button>
       </div>
@@ -441,24 +484,48 @@ export default function SectionCatalogPage() {
           Chỉ hiện lớp còn chỗ
         </Checkbox>
       </div>
-      {sectionsQuery.isLoading && (
-        <div className="feature-loading">
-          <Spin />
-        </div>
-      )}
-      {sectionsQuery.isError && (
+      {semestersQuery.isError && (
         <Alert
           type="error"
           showIcon
-          message="Không tải được lớp học phần."
+          message="Không tải được thông tin học kỳ."
           action={
-            <Button size="small" onClick={() => void sectionsQuery.refetch()}>
+            <Button size="small" onClick={() => void semestersQuery.refetch()}>
               Thử lại
             </Button>
           }
         />
       )}
-      {!sectionsQuery.isLoading && !sectionsQuery.isError && (
+      {registrationsQuery.isError && (
+        <Alert
+          type="error"
+          showIcon
+          message="Không tải được danh sách lớp đã đăng ký. Tạm thời không thể thêm lớp vào giỏ."
+          action={
+            <Button size="small" onClick={() => void registrationsQuery.refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      )}
+      {activeSectionsQuery.isLoading && (
+        <div className="feature-loading">
+          <Spin />
+        </div>
+      )}
+      {activeSectionsQuery.isError && (
+        <Alert
+          type="error"
+          showIcon
+          message="Không tải được lớp học phần."
+          action={
+            <Button size="small" onClick={() => void activeSectionsQuery.refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      )}
+      {semesterId !== undefined && !activeSectionsQuery.isLoading && !activeSectionsQuery.isError && (
         <div className="registration-layout">
           <section>
             <div className="registration-section-heading">
@@ -466,7 +533,11 @@ export default function SectionCatalogPage() {
                 <span className="eyebrow">DANH SÁCH LỚP MỞ</span>
                 <h3>Chọn lớp đăng ký</h3>
               </div>
-              <span className="result-count">{visibleSections.length} lớp phù hợp trên trang</span>
+              <span className="result-count">
+                {scheduleFilterActive
+                  ? `${matchingSections.length} lớp phù hợp`
+                  : `${visibleSections.length}/${sections.length} lớp trên trang`}
+              </span>
             </div>
             {!visibleSections.length ? (
               <div className="feature-empty">
@@ -484,17 +555,16 @@ export default function SectionCatalogPage() {
                 locale={{ emptyText: "Không có lớp phù hợp." }}
               />
             )}
-            {(sectionsQuery.data?.totalItems ?? 0) > 0 && (
+            {totalItems > 0 && (
               <div className="feature-pagination">
                 <Button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>
                   Trước
                 </Button>
                 <span>
-                  Trang {page}/{sectionsQuery.data?.totalPages ?? 1} · Tổng{" "}
-                  {sectionsQuery.data?.totalItems ?? 0} lớp
+                  Trang {page}/{totalPages} · Tổng {totalItems} lớp
                 </span>
                 <Button
-                  disabled={page >= (sectionsQuery.data?.totalPages ?? 1)}
+                  disabled={page >= totalPages}
                   onClick={() => setPage((value) => value + 1)}
                 >
                   Tiếp
@@ -507,19 +577,19 @@ export default function SectionCatalogPage() {
               className="registration-cart"
               title={
                 <span>
-                  <ShoppingCartOutlined /> Giỏ đăng ký
+                  <ShoppingCartOutlined /> Giỏ lớp đăng ký
                 </span>
               }
               extra={
                 <Tag color={cart.length ? "blue" : "default"}>
-                  {cart.length} lớp · +{cartCredits} TC
+                  {cart.length} lớp · {cartCredits} TC
                 </Tag>
               }
             >
               <div className="cart-summary">
-                <strong>Dự kiến: {projectedCredits} TC</strong>
+                <strong>{cartCredits} tín chỉ</strong>
                 <span>
-                  Đã đăng ký: {registeredCredits} TC · Giới hạn: {MIN_CREDITS}–{MAX_CREDITS} TC
+                  Giới hạn: {MIN_CREDITS}–{MAX_CREDITS} tín chỉ
                 </span>
               </div>
               {cartHasConflict && (
@@ -536,15 +606,15 @@ export default function SectionCatalogPage() {
                   className="cart-alert"
                   type="warning"
                   showIcon
-                  message={`Tổng tín chỉ dự kiến (${projectedCredits} TC) vượt quá ${MAX_CREDITS} tín chỉ tối đa.`}
+                  message={`Giỏ vượt quá ${MAX_CREDITS} tín chỉ tối đa.`}
                 />
               )}
-              {cart.length > 0 && projectedCredits < MIN_CREDITS && (
+              {cartCredits > 0 && cartCredits < MIN_CREDITS && (
                 <Alert
                   className="cart-alert"
                   type="warning"
                   showIcon
-                  message={`Lưu ý: tổng tín chỉ dự kiến (${projectedCredits} TC) vẫn dưới mức tối thiểu ${MIN_CREDITS} tín chỉ.`}
+                  message={`Lưu ý: giỏ hiện dưới mức tối thiểu ${MIN_CREDITS} tín chỉ.`}
                 />
               )}
               {!cart.length ? (
@@ -563,7 +633,6 @@ export default function SectionCatalogPage() {
                         <Button
                           type="primary"
                           size="small"
-                          disabled={batchSubmitting}
                           loading={
                             registrationMutation.isPending &&
                             registrationMutation.variables === section.id
@@ -575,7 +644,6 @@ export default function SectionCatalogPage() {
                         <Button
                           type="text"
                           danger
-                          disabled={batchSubmitting}
                           icon={<DeleteOutlined />}
                           aria-label={`Xóa ${section.sectionCode} khỏi giỏ`}
                           onClick={() =>
@@ -600,7 +668,7 @@ export default function SectionCatalogPage() {
                 }
                 onClick={() => void submitCart()}
               >
-                Đăng ký {cart.length} lớp · {cartCredits} TC
+                Gửi toàn bộ đăng ký ({cart.length} lớp · {cartCredits} TC)
               </Button>
             </Card>
           </aside>
@@ -609,7 +677,7 @@ export default function SectionCatalogPage() {
       <Card
         className="registration-timetable"
         title="Thời khóa biểu dự kiến"
-        extra={<span className="timetable-hint">Thứ 2–Thứ 7 · Tiết 1–5: sáng · Tiết 6–10: chiều</span>}
+        extra={<span className="timetable-hint">Tiết 1–6: sáng · Tiết 7–12: chiều</span>}
       >
         {!timetableItems.length ? (
           <Empty
@@ -620,37 +688,35 @@ export default function SectionCatalogPage() {
           <div className="registration-timetable-scroll">
             <div className="registration-timetable-grid">
               <div className="registration-timetable-corner">Kíp / Tiết</div>
-              {DAY_COLUMNS.map((day) => (
+              {dayColumns.map((day) => (
                 <div className="registration-timetable-day" key={day}>
                   {days[day]}
                 </div>
               ))}
-              {Array.from({ length: MAX_PERIODS_PER_DAY }, (_, index) => (
+              {Array.from({ length: 12 }, (_, index) => (
                 <div
-                  className={`registration-timetable-period ${index === 0 || index === 5 ? "period-break" : ""}`}
+                  className={`registration-timetable-period ${index === 0 || index === 6 ? "period-break" : ""}`}
                   key={index + 1}
                   style={{ gridColumn: 1, gridRow: index + 2 }}
                 >
-                  {index === 0 ? "Sáng · 1" : index === 5 ? "Chiều · 6" : index + 1}
+                  {index === 0 ? "Sáng · 1" : index === 6 ? "Chiều · 7" : index + 1}
                 </div>
               ))}
               {timetableItems
-                .filter((item) => (DAY_COLUMNS as readonly number[]).includes(item.section.dayOfWeek))
+                .filter((item) => dayColumns.includes(item.section.dayOfWeek))
                 .map(({ section, source, conflict }) => (
                   <article
                     className={`registration-timetable-event ${source} ${conflict ? "conflict" : ""}`}
                     key={`${source}-${section.id}`}
                     style={{
-                      gridColumn:
-                        (DAY_COLUMNS as readonly number[]).indexOf(section.dayOfWeek) + 2,
+                      gridColumn: dayColumns.indexOf(section.dayOfWeek) + 2,
                       gridRow: `${section.startPeriod + 1} / span ${section.endPeriod - section.startPeriod + 1}`,
                     }}
                   >
                     <strong>{section.sectionCode}</strong>
                     <span>{section.subject.name}</span>
                     <small>
-                      Tiết {section.startPeriod}–{section.endPeriod} · {section.room.roomCode} · Tuần{" "}
-                      {formatWeeks(section.startWeek, section.endWeek, section.weekType)}
+                      Tiết {section.startPeriod}–{section.endPeriod} · {section.room.roomCode}
                     </small>
                     <small>GV: {section.lecturer.fullName}</small>
                     {conflict && <em>Trùng lịch</em>}

@@ -23,8 +23,7 @@ import type {
   TuitionInvoiceItem,
 } from "../../shared/api/api-types";
 import { readApiError } from "../../shared/api/client";
-import { DEFAULT_SEMESTER_LABEL } from "../../shared/api/queryClient";
-import { useAuth } from "../auth/AuthContext";
+import { fetchCurrentSemester } from "../catalog/catalogApi";
 import {
   downloadReceiptPdf,
   fetchMyReceipts,
@@ -34,6 +33,7 @@ import {
 
 const statusLabels: Record<InvoiceStatus, { label: string; color: string }> = {
   UNPAID: { label: "Chưa nộp", color: "warning" },
+  PARTIALLY_PAID: { label: "Nộp một phần", color: "processing" },
   PAID: { label: "Đã hoàn tất", color: "success" },
   CANCELLED: { label: "Đã hủy", color: "default" },
 };
@@ -50,20 +50,27 @@ function errorText(error: unknown): string {
 
 export default function StudentTuitionPage() {
   const { message } = App.useApp();
-  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt>();
   const paymentKeyRef = useRef<string>("");
 
+  const semesterQuery = useQuery({
+    queryKey: ["semesters", "current"],
+    queryFn: fetchCurrentSemester,
+  });
+  const semesterId = semesterQuery.data?.id;
+
   const tuitionQuery = useQuery({
-    queryKey: ["tuition", "me", user?.userId],
-    queryFn: fetchMyTuition,
+    queryKey: ["tuition", "me", semesterId],
+    enabled: semesterId !== undefined,
+    queryFn: () => fetchMyTuition(semesterId),
   });
 
   const receiptsQuery = useQuery({
-    queryKey: ["receipts", "me", user?.userId],
-    queryFn: fetchMyReceipts,
+    queryKey: ["receipts", "me", semesterId],
+    enabled: semesterId !== undefined,
+    queryFn: () => fetchMyReceipts(semesterId),
   });
 
   const paymentMutation = useMutation({
@@ -86,7 +93,7 @@ export default function StudentTuitionPage() {
     onError: (error: unknown) => message.error(errorText(error)),
   });
 
-  if (tuitionQuery.isLoading) {
+  if (semesterQuery.isLoading || tuitionQuery.isLoading) {
     return (
       <div className="feature-loading">
         <Spin />
@@ -94,13 +101,13 @@ export default function StudentTuitionPage() {
     );
   }
 
-  if (tuitionQuery.isError) {
+  if (semesterQuery.isError || tuitionQuery.isError) {
     return (
       <Alert
         type="error"
         showIcon
         message="Không tải được thông tin học phí."
-        description={errorText(tuitionQuery.error)}
+        description={errorText(tuitionQuery.error ?? semesterQuery.error)}
         action={
           <Button size="small" onClick={() => void tuitionQuery.refetch()}>
             Thử lại
@@ -166,7 +173,7 @@ export default function StudentTuitionPage() {
       render: (value: number) => <strong>{formatVnd(value)}</strong>,
     },
     { title: "Bằng chữ", dataIndex: "amountInWords", key: "amountInWords" },
-    { title: "Thời điểm cấp", dataIndex: "issuedAt", key: "issuedAt", width: 195 },
+    { title: "Thời điểm cấp", dataIndex: "issuedAt", key: "issuedAt", width: 190 },
     {
       title: "Thao tác",
       key: "actions",
@@ -198,7 +205,10 @@ export default function StudentTuitionPage() {
     <div style={{ display: "grid", gap: 16 }}>
       <div className="feature-toolbar" style={{ justifyContent: "space-between" }}>
         <Tag icon={<CalendarOutlined />} color="processing">
-          {DEFAULT_SEMESTER_LABEL}
+          Học kỳ hiện tại:{" "}
+          {semesterQuery.data
+            ? `${semesterQuery.data.semesterCode} · ${semesterQuery.data.name}`
+            : "2026.1"}
         </Tag>
         <Space>
           <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
@@ -228,44 +238,6 @@ export default function StudentTuitionPage() {
         />
       )}
 
-      {receiptsQuery.isError && (
-        <Alert
-          type="error"
-          showIcon
-          message="Không tải được danh sách biên lai đã nộp."
-          action={
-            <Button size="small" onClick={() => void receiptsQuery.refetch()}>
-              Thử lại
-            </Button>
-          }
-        />
-      )}
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <Card>
-          <Statistic title="Tổng học phí" value={formatVnd(invoice?.totalTuition ?? 0)} />
-        </Card>
-        <Card>
-          <Statistic title="Phải nộp" value={formatVnd(invoice?.amountDue ?? 0)} />
-        </Card>
-        <Card>
-          <Statistic title="Đã nộp" value={formatVnd(invoice?.amountPaid ?? 0)} />
-        </Card>
-        <Card>
-          <Statistic
-            title="Còn nợ"
-            value={formatVnd(invoice?.balance ?? 0)}
-            valueStyle={{ color: (invoice?.balance ?? 0) > 0 ? "#a6192e" : "#38745e" }}
-          />
-        </Card>
-      </div>
-
       <Tabs
         items={[
           {
@@ -282,27 +254,52 @@ export default function StudentTuitionPage() {
                   scroll={{ x: 760 }}
                   locale={{
                     emptyText: (
-                      <Empty description="Chưa có môn học tính học phí." />
+                      <Empty description="Chưa có môn học phát sinh học phí trong học kỳ này." />
                     ),
                   }}
                 />
+                <div className="tuition-summary-bar">
+                  <div>
+                    <span>Tổng học phí</span>
+                    <strong>{formatVnd(invoice?.totalTuition ?? 0)}</strong>
+                  </div>
+                  <div>
+                    <span>Phải nộp</span>
+                    <strong>{formatVnd(invoice?.amountDue ?? 0)}</strong>
+                  </div>
+                  <div>
+                    <span>Đã nộp</span>
+                    <strong>{formatVnd(invoice?.amountPaid ?? 0)}</strong>
+                  </div>
+                  <div>
+                    <span>Còn nợ</span>
+                    <strong
+                      className={
+                        (invoice?.balance ?? 0) > 0
+                          ? "tuition-balance-due"
+                          : "tuition-balance-paid"
+                      }
+                    >
+                      {formatVnd(invoice?.balance ?? 0)}
+                    </strong>
+                  </div>
+                </div>
               </Card>
             ),
           },
           {
             key: "receipts",
-            label: `Biên lai đã nộp (${receipts.length})`,
+            label: `Hóa đơn đã nộp (${receipts.length})`,
             children: (
               <Card styles={{ body: { padding: 0 } }}>
                 <Table<Receipt>
                   rowKey="id"
                   size="small"
-                  loading={receiptsQuery.isLoading}
                   columns={receiptColumns}
                   dataSource={receipts}
                   pagination={{ pageSize: 10 }}
                   scroll={{ x: 760 }}
-                  locale={{ emptyText: <Empty description="Chưa có biên lai nào được phát hành." /> }}
+                  locale={{ emptyText: <Empty description="Chưa có hóa đơn nào đã nộp." /> }}
                 />
               </Card>
             ),
@@ -339,9 +336,7 @@ export default function StudentTuitionPage() {
       </Modal>
 
       <Modal
-        title={
-          selectedReceipt ? `Biên lai điện tử · ${selectedReceipt.receiptNo}` : "Chi tiết biên lai"
-        }
+        title={selectedReceipt ? `Biên lai điện tử · ${selectedReceipt.receiptNo}` : "Chi tiết biên lai"}
         open={Boolean(selectedReceipt)}
         onCancel={() => setSelectedReceipt(undefined)}
         footer={
