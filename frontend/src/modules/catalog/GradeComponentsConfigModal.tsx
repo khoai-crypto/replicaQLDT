@@ -53,7 +53,7 @@ export default function GradeComponentsConfigModal({
         queryClient.invalidateQueries({ queryKey: ["grade-components", section.id] }),
         queryClient.invalidateQueries({ queryKey: ["gradebook", section.id] }),
       ]);
-      message.success("Đã lưu cấu hình điểm cho lớp học phần.");
+      message.success("Đã lưu trọng số cho lớp học phần.");
       onClose();
     },
   });
@@ -62,11 +62,11 @@ export default function GradeComponentsConfigModal({
 
   return (
     <Modal
-      title={`Cột điểm · ${section.sectionCode}`}
+      title={`Trọng số · ${section.sectionCode}`}
       open
       onCancel={onClose}
       onOk={() => form.submit()}
-      okText="Lưu cấu hình"
+      okText="Lưu trọng số"
       cancelText="Hủy"
       confirmLoading={saveMutation.isPending}
       destroyOnHidden
@@ -80,7 +80,7 @@ export default function GradeComponentsConfigModal({
         <Alert
           type="error"
           showIcon
-          message="Không tải được cấu hình điểm."
+          message="Không tải được cấu hình trọng số."
           action={
             <Button size="small" onClick={() => void componentsQuery.refetch()}>
               Thử lại
@@ -94,7 +94,7 @@ export default function GradeComponentsConfigModal({
           showIcon
           message={
             errorBody.error === "GRADE_COMPONENTS_LOCKED"
-              ? "Không thể đổi cấu trúc vì lớp đã có điểm."
+              ? "Không thể đổi trọng số vì lớp đã có điểm."
               : errorBody.details?.map((item) => item.message).filter(Boolean).join("; ") ||
                 errorBody.message
           }
@@ -114,10 +114,10 @@ export default function GradeComponentsConfigModal({
                   <Space key={field.key} align="start" style={{ display: "flex" }}>
                     <Form.Item
                       name={[field.name, "name"]}
-                      label="Tên cột điểm"
-                      rules={[{ required: true, whitespace: true, message: "Nhập tên cột" }]}
+                      label="Tên trọng số"
+                      rules={[{ required: true, whitespace: true, message: "Nhập tên trọng số" }]}
                     >
-                      <Input maxLength={80} />
+                      <Input maxLength={80} placeholder="Ví dụ: Chuyên cần" />
                     </Form.Item>
                     <Form.Item
                       name={[field.name, "weightPercentage"]}
@@ -147,7 +147,7 @@ export default function GradeComponentsConfigModal({
                   disabled={fields.length >= 10}
                   onClick={() => add({ name: "", weightPercentage: 0, maxScore: 10 })}
                 >
-                  Thêm cột điểm
+                  Thêm trọng số
                 </Button>
               </>
             )}

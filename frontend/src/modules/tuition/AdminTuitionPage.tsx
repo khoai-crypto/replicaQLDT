@@ -2,7 +2,6 @@ import { useState } from "react";
 import { CalendarOutlined, PlusOutlined, SyncOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert,
   App,
   Button,
   Card,
@@ -14,7 +13,6 @@ import {
   Popconfirm,
   Select,
   Space,
-  Spin,
   Table,
   Tabs,
   Tag,
@@ -27,7 +25,7 @@ import type {
   TuitionRateCreateRequest,
 } from "../../shared/api/api-types";
 import { readApiError } from "../../shared/api/client";
-import { fetchCurrentSemester } from "../catalog/catalogApi";
+import { DEFAULT_SEMESTER_LABEL } from "../../shared/api/queryClient";
 import {
   createTuitionRate,
   deleteTuitionRate,
@@ -39,7 +37,6 @@ import {
 
 const statusLabels: Record<InvoiceStatus, { label: string; color: string }> = {
   UNPAID: { label: "Chưa nộp", color: "warning" },
-  PARTIALLY_PAID: { label: "Nộp một phần", color: "processing" },
   PAID: { label: "Đã hoàn tất", color: "success" },
   CANCELLED: { label: "Đã hủy", color: "default" },
 };
@@ -62,24 +59,15 @@ export default function AdminTuitionPage() {
   const [statusFilter, setStatusFilter] = useState<InvoiceStatus>();
   const [rateModalOpen, setRateModalOpen] = useState(false);
 
-  const semesterQuery = useQuery({
-    queryKey: ["semesters", "current"],
-    queryFn: fetchCurrentSemester,
-  });
-  const semesterId = semesterQuery.data?.id;
-
   const summaryQuery = useQuery({
-    queryKey: ["tuition", "summary", semesterId],
-    enabled: semesterId !== undefined,
-    queryFn: () => fetchTuitionSummary(semesterId!),
+    queryKey: ["tuition", "summary"],
+    queryFn: fetchTuitionSummary,
   });
 
   const invoicesQuery = useQuery({
-    queryKey: ["tuition", "invoices", semesterId, invoicePage, statusFilter, studentCode],
-    enabled: semesterId !== undefined,
+    queryKey: ["tuition", "invoices", invoicePage, statusFilter, studentCode],
     queryFn: () =>
       fetchAdminTuitionInvoices({
-        semesterId: semesterId!,
         status: statusFilter,
         studentCode: studentCode.trim() || undefined,
         page: invoicePage,
@@ -88,13 +76,12 @@ export default function AdminTuitionPage() {
   });
 
   const ratesQuery = useQuery({
-    queryKey: ["tuition", "rates", semesterId],
-    enabled: semesterId !== undefined,
-    queryFn: () => fetchTuitionRates(semesterId),
+    queryKey: ["tuition", "rates"],
+    queryFn: fetchTuitionRates,
   });
 
   const generateMutation = useMutation({
-    mutationFn: () => generateTuitionInvoices({ semesterId: semesterId! }),
+    mutationFn: () => generateTuitionInvoices(),
     onSuccess: async (result) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["tuition", "summary"] }),
@@ -106,8 +93,7 @@ export default function AdminTuitionPage() {
   });
 
   const createRateMutation = useMutation({
-    mutationFn: (values: Omit<TuitionRateCreateRequest, "semesterId">) =>
-      createTuitionRate({ ...values, semesterId: semesterId! }),
+    mutationFn: (values: TuitionRateCreateRequest) => createTuitionRate(values),
     onSuccess: async () => {
       setRateModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["tuition", "rates"] });
@@ -124,29 +110,6 @@ export default function AdminTuitionPage() {
     },
     onError: (error: unknown) => message.error(errorText(error)),
   });
-
-  if (semesterQuery.isLoading) {
-    return (
-      <div className="feature-loading">
-        <Spin />
-      </div>
-    );
-  }
-
-  if (semesterQuery.isError) {
-    return (
-      <Alert
-        type="error"
-        showIcon
-        message="Không tải được thông tin học kỳ."
-        action={
-          <Button size="small" onClick={() => void semesterQuery.refetch()}>
-            Thử lại
-          </Button>
-        }
-      />
-    );
-  }
 
   const summary = summaryQuery.data;
 
@@ -259,10 +222,7 @@ export default function AdminTuitionPage() {
     <div style={{ display: "grid", gap: 16 }}>
       <div className="feature-toolbar" style={{ justifyContent: "space-between" }}>
         <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại:{" "}
-          {semesterQuery.data
-            ? `${semesterQuery.data.semesterCode} · ${semesterQuery.data.name}`
-            : "2026.1"}
+          Học kỳ hiện tại: {DEFAULT_SEMESTER_LABEL}
         </Tag>
         <Button
           type="primary"
@@ -388,7 +348,7 @@ export default function AdminTuitionPage() {
         footer={null}
         destroyOnHidden
       >
-        <Form<Omit<TuitionRateCreateRequest, "semesterId">>
+        <Form<TuitionRateCreateRequest>
           layout="vertical"
           onFinish={(values) => createRateMutation.mutate(values)}
         >

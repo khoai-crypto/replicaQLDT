@@ -207,12 +207,11 @@ button, input { font: inherit; }
 .registered-dot { background: var(--green); }.cart-dot { background: var(--red); }.conflict-dot { background: #d46b32; }
 .registration-summary-card { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(240px, 1.3fr) auto; align-items: center; gap: 22px; }
 .registration-summary-card .ant-card-body { display: contents; }
-.registration-summary-card > div:first-child { display: grid; gap: 3px; }
-.registration-summary-card .eyebrow { margin: 0; font-size: 9px; }
-.registration-summary-card strong { color: var(--ink); font-size: 16px; }
-.registration-summary-card > div:first-child > span:last-child { color: var(--muted); font-size: 12px; }
-.registration-credit-progress { display: grid; gap: 5px; }
+.registration-summary-card .registration-summary-stats { display: flex; align-items: baseline; flex-wrap: nowrap; gap: 6px; }
+.registration-summary-card .registration-summary-credit { color: var(--ink); font-size: 16px; font-weight: 600; white-space: nowrap; }
+.registration-credit-progress { display: grid; align-self: center; gap: 5px; }
 .registration-credit-progress > span { color: var(--muted); font-size: 11px; }
+.registration-summary-card .ant-tag { align-self: center; justify-self: end; }
 .section-card .ant-card-body { display: flex; flex-direction: column; min-height: 226px; padding: 18px; }
 .section-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .section-code { color: var(--red); font-size: 11px; font-weight: 700; letter-spacing: .3px; }
@@ -220,6 +219,11 @@ button, input { font: inherit; }
 .section-card h3, .registration-card h3 { font-size: 15px; line-height: 1.5; font-weight: 600; margin: 15px 0 4px; }
 .section-subtitle { color: var(--muted); font-size: 11px; margin: 0; }
 .section-details { display: flex; flex-direction: column; gap: 7px; color: #626a68; font-size: 11px; line-height: 1.5; margin-top: 15px; }
+.academic-records-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-block: 12px; }
+.academic-records-summary > span { color: var(--muted); }
+.academic-records-summary-separator { font-weight: 700; }
+.section-roster-subtitle { display: flex; align-items: center; min-height: 28px; }
+.section-roster-subtitle .ant-tag { margin: 0; font-size: 12px; font-weight: 600; }
 .section-card-action { display: flex; justify-content: flex-end; align-items: center; margin-top: auto; padding-top: 16px; }
 .registration-list { display: grid; gap: 12px; }
 .registration-card { border-radius: 3px; border-color: var(--line); }

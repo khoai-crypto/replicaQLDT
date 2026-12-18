@@ -79,13 +79,14 @@ def _text(value: Any) -> str:
 
 def _logo_flowable() -> Any:
     configured = settings.receipt_logo_path
-    logo_path = (
-        Path(configured)
-        if configured
-        else (Path(__file__).resolve().parents[2] / "assets" / "logo.png")
-    )
+    bundled_logo = Path(__file__).resolve().parents[2] / "assets" / "logo.png"
+    logo_path = Path(configured) if configured else bundled_logo
     if logo_path.is_file():
-        return Image(str(logo_path), width=25 * mm, height=18 * mm, kind="proportional")
+        return Image(str(logo_path), width=24 * mm, height=28 * mm, kind="proportional")
+
+    if logo_path != bundled_logo and bundled_logo.is_file():
+        logger.warning("Không tìm thấy logo biên lai tại %s; sử dụng logo tích hợp", logo_path)
+        return Image(str(bundled_logo), width=24 * mm, height=28 * mm, kind="proportional")
 
     logger.warning("Không tìm thấy logo biên lai tại %s; sử dụng placeholder", logo_path)
     placeholder = Table([["LOGO"]], colWidths=[25 * mm], rowHeights=[18 * mm])
@@ -170,7 +171,12 @@ def render_receipt_pdf(receipt: dict[str, Any]) -> bytes:
                 ]
             ],
             colWidths=[35 * mm, 135 * mm],
-            style=TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]),
+            style=TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (0, 0), (0, 0), "CENTER"),
+                ]
+            ),
         ),
         Spacer(1, 8 * mm),
         Paragraph("BIÊN LAI THU HỌC PHÍ", styles["ReceiptTitle"]),

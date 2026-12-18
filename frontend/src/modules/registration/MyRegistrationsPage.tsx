@@ -97,10 +97,8 @@ export default function MyRegistrationsPage() {
       </div>
       {!registrationsQuery.isLoading && !registrationsQuery.isError && (
         <Card className="registration-summary-card">
-          <div>
-            <span className="eyebrow">LỚP ĐÃ ĐĂNG KÝ</span>
-            <strong>{totalCredits} tín chỉ</strong>
-            <span>{registrations.length} lớp</span>
+          <div className="registration-summary-stats">
+            <strong className="registration-summary-credit">{totalCredits} tín chỉ</strong>
           </div>
           <div className="registration-credit-progress">
             <Progress

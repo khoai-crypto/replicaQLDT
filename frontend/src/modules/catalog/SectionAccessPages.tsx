@@ -5,7 +5,8 @@ import type { ColumnsType } from "antd/es/table";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { requireItems } from "../../shared/api/client";
-import type { Section, Semester } from "../../shared/api/api-types";
+import type { Section } from "../../shared/api/api-types";
+import { DEFAULT_SEMESTER_CODE, DEFAULT_SEMESTER_LABEL } from "../../shared/api/queryClient";
 import { SectionAttendancePage, SectionGradebookPage } from "./AcademicRecordsPages";
 import { useAuth } from "../auth/AuthContext";
 
@@ -31,24 +32,23 @@ interface ItemsResponse<T> {
   items: T[];
 }
 
+function fetchSectionRoster(sectionId: number) {
+  return api
+    .get<SectionStudentList>(`/sections/${sectionId}/students`)
+    .then(({ data }) => data);
+}
+
 export function LecturerSectionsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const currentSemesterQuery = useQuery({
-    queryKey: ["current-semester"],
-    queryFn: async () => (await api.get<Semester>("/semesters/current")).data,
-  });
-  const semesterId = currentSemesterQuery.data?.id;
-
   const sectionsQuery = useQuery({
-    queryKey: ["lecturer-sections", semesterId],
-    enabled: semesterId !== undefined,
+    queryKey: ["lecturer-sections", user?.userId],
+    enabled: Boolean(user?.userId),
     queryFn: async () =>
       requireItems<Section>(
         (
-          await api.get<ItemsResponse<Section>>("/lecturers/me/sections", {
-            params: { semesterId },
-          })
+          await api.get<ItemsResponse<Section>>("/lecturers/me/sections")
         ).data,
       ),
   });
@@ -68,14 +68,12 @@ export function LecturerSectionsPage() {
     );
   }, [sectionsQuery.data, search]);
 
-  if (sectionsQuery.isLoading || currentSemesterQuery.isLoading)
+  if (sectionsQuery.isLoading)
     return (
       <div className="feature-loading">
         <Spin />
       </div>
     );
-  if (currentSemesterQuery.isError)
-    return <Alert type="error" showIcon message="Không tải được học kỳ." />;
   if (sectionsQuery.isError)
     return (
       <Alert
@@ -94,10 +92,7 @@ export function LecturerSectionsPage() {
     <>
       <div className="feature-toolbar">
         <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại:{" "}
-          {currentSemesterQuery.data
-            ? `${currentSemesterQuery.data.semesterCode} · ${currentSemesterQuery.data.name}`
-            : "2026.1"}
+          Học kỳ hiện tại: {DEFAULT_SEMESTER_LABEL}
         </Tag>
         <Input
           allowClear
@@ -123,7 +118,7 @@ export function LecturerSectionsPage() {
             <Card className="section-card" key={section.id}>
               <div className="section-card-top">
                 <span className="section-code">{section.sectionCode}</span>
-                <Tag color="blue">{section.semester?.semesterCode ?? "—"}</Tag>
+                <Tag color="blue">{DEFAULT_SEMESTER_CODE}</Tag>
               </div>
               <h3>{section.subject.name}</h3>
               <p className="section-subtitle">{section.subject.subjectCode}</p>
@@ -143,28 +138,41 @@ export function LecturerSectionsPage() {
 
 export function SectionRosterPage({ sectionId }: { sectionId: number }) {
   const { user } = useAuth();
+  const rosterQuery = useQuery({
+    queryKey: ["section-roster", sectionId],
+    enabled: user?.role === "LECTURER",
+    queryFn: () => fetchSectionRoster(sectionId),
+  });
+
   if (user?.role !== "LECTURER") return <SectionRosterTable sectionId={sectionId} />;
 
   return (
-    <Tabs
-      items={[
-        {
-          key: "roster",
-          label: "Danh sách sinh viên",
-          children: <SectionRosterTable sectionId={sectionId} />,
-        },
-        {
-          key: "attendance",
-          label: "Điểm danh",
-          children: <SectionAttendancePage sectionId={sectionId} />,
-        },
-        {
-          key: "grades",
-          label: "Bảng điểm",
-          children: <SectionGradebookPage sectionId={sectionId} />,
-        },
-      ]}
-    />
+    <>
+      {rosterQuery.data && (
+        <div className="section-roster-subtitle">
+          <Tag color="processing">{rosterQuery.data.sectionCode}</Tag>
+        </div>
+      )}
+      <Tabs
+        items={[
+          {
+            key: "roster",
+            label: "Danh sách sinh viên",
+            children: <SectionRosterTable sectionId={sectionId} />,
+          },
+          {
+            key: "attendance",
+            label: "Điểm danh",
+            children: <SectionAttendancePage sectionId={sectionId} />,
+          },
+          {
+            key: "grades",
+            label: "Bảng điểm",
+            children: <SectionGradebookPage sectionId={sectionId} />,
+          },
+        ]}
+      />
+    </>
   );
 }
 
@@ -172,7 +180,7 @@ function SectionRosterTable({ sectionId }: { sectionId: number }) {
   const navigate = useNavigate();
   const rosterQuery = useQuery({
     queryKey: ["section-roster", sectionId],
-    queryFn: async () => (await api.get<SectionStudentList>(`/sections/${sectionId}/students`)).data,
+    queryFn: () => fetchSectionRoster(sectionId),
   });
 
   if (rosterQuery.isLoading)

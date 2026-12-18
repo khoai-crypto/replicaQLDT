@@ -22,16 +22,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Section, SectionUpdateRequest } from "../../shared/api/api-types";
 import { readApiError } from "../../shared/api/client";
 import {
-  fetchCurrentSemester,
-  fetchLookups,
-  fetchSections,
-  updateSection,
-} from "../catalog/catalogApi";
+  DEFAULT_NUM_WEEKS,
+  DEFAULT_SEMESTER_LABEL,
+  MAX_PERIODS_PER_DAY,
+} from "../../shared/api/queryClient";
+import { fetchLookups, fetchSections, updateSection } from "../catalog/catalogApi";
 
 const PAGE_SIZE = 10;
-const DAY_OPTIONS = [2, 3, 4, 5, 6, 7, 8].map((value) => ({
+const DAY_OPTIONS = [2, 3, 4, 5, 6, 7].map((value) => ({
   value,
-  label: value === 8 ? "Chủ nhật" : `Thứ ${value}`,
+  label: `Thứ ${value}`,
 }));
 
 function scheduleLabel(section: Section) {
@@ -59,14 +59,10 @@ export default function AdminTimetablePage() {
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState("");
   const lookupsQuery = useQuery({ queryKey: ["catalog", "lookups"], queryFn: fetchLookups });
-  const semesterQuery = useQuery({ queryKey: ["semesters", "current"], queryFn: fetchCurrentSemester });
-  const semesterId = semesterQuery.data?.id;
   const sectionsQuery = useQuery({
-    queryKey: ["sections", "admin", semesterId, page, keyword],
-    enabled: semesterId !== undefined,
+    queryKey: ["sections", "admin", page, keyword],
     queryFn: () =>
       fetchSections({
-        semesterId: semesterId!,
         page,
         size: PAGE_SIZE,
         keyword: keyword || undefined,
@@ -155,13 +151,11 @@ export default function AdminTimetablePage() {
           </Typography.Text>
         </div>
         <Tag icon={<CalendarOutlined />} color="processing">
-          {semesterQuery.data
-            ? `${semesterQuery.data.semesterCode} · ${semesterQuery.data.name}`
-            : "Đang tải học kỳ"}
+          {DEFAULT_SEMESTER_LABEL}
         </Tag>
       </header>
 
-      {(semesterQuery.isError || lookupsQuery.isError) && (
+      {lookupsQuery.isError && (
         <Alert
           type="error"
           showIcon
@@ -171,7 +165,6 @@ export default function AdminTimetablePage() {
             <Button
               size="small"
               onClick={() => {
-                void semesterQuery.refetch();
                 void lookupsQuery.refetch();
               }}
             >
@@ -283,7 +276,6 @@ export default function AdminTimetablePage() {
                 layout="vertical"
                 initialValues={{
                   subjectId: selected.subject.id,
-                  semesterId: selected.semester.id,
                   lecturerId: selected.lecturer.id,
                   roomId: selected.room.id,
                   dayOfWeek: selected.dayOfWeek,
@@ -303,15 +295,6 @@ export default function AdminTimetablePage() {
                     options={(lookupsQuery.data?.subjects ?? []).map((item) => ({
                       value: item.id,
                       label: `${item.subjectCode} · ${item.name}`,
-                    }))}
-                  />
-                </Form.Item>
-                <Form.Item label="Học kỳ" name="semesterId" rules={[{ required: true }]}>
-                  <Select
-                    disabled
-                    options={(lookupsQuery.data?.semesters ?? []).map((item) => ({
-                      value: item.id,
-                      label: `${item.semesterCode} · ${item.name}`,
                     }))}
                   />
                 </Form.Item>
@@ -345,30 +328,24 @@ export default function AdminTimetablePage() {
                 </Form.Item>
                 <Space size={12} style={{ display: "flex" }}>
                   <Form.Item label="Tiết bắt đầu" name="startPeriod" rules={[{ required: true }]}>
-                    <InputNumber min={1} max={12} style={{ width: "100%" }} />
+                    <InputNumber min={1} max={MAX_PERIODS_PER_DAY} style={{ width: "100%" }} />
                   </Form.Item>
                   <Form.Item label="Tiết kết thúc" name="endPeriod" rules={[{ required: true }]}>
-                    <InputNumber min={1} max={12} style={{ width: "100%" }} />
+                    <InputNumber min={1} max={MAX_PERIODS_PER_DAY} style={{ width: "100%" }} />
                   </Form.Item>
                 </Space>
                 <Space size={12} style={{ display: "flex" }}>
                   <Form.Item label="Tuần bắt đầu" name="startWeek" rules={[{ required: true }]}>
                     <InputNumber
                       min={1}
-                      max={
-                        lookupsQuery.data?.semesters.find((item) => item.id === selected.semester.id)
-                          ?.numWeeks ?? 30
-                      }
+                      max={DEFAULT_NUM_WEEKS}
                       style={{ width: "100%" }}
                     />
                   </Form.Item>
                   <Form.Item label="Tuần kết thúc" name="endWeek" rules={[{ required: true }]}>
                     <InputNumber
                       min={1}
-                      max={
-                        lookupsQuery.data?.semesters.find((item) => item.id === selected.semester.id)
-                          ?.numWeeks ?? 30
-                      }
+                      max={DEFAULT_NUM_WEEKS}
                       style={{ width: "100%" }}
                     />
                   </Form.Item>

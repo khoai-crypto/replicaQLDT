@@ -23,7 +23,8 @@ import type {
   TuitionInvoiceItem,
 } from "../../shared/api/api-types";
 import { readApiError } from "../../shared/api/client";
-import { fetchCurrentSemester } from "../catalog/catalogApi";
+import { DEFAULT_SEMESTER_LABEL } from "../../shared/api/queryClient";
+import { useAuth } from "../auth/AuthContext";
 import {
   downloadReceiptPdf,
   fetchMyReceipts,
@@ -33,7 +34,6 @@ import {
 
 const statusLabels: Record<InvoiceStatus, { label: string; color: string }> = {
   UNPAID: { label: "Chưa nộp", color: "warning" },
-  PARTIALLY_PAID: { label: "Nộp một phần", color: "processing" },
   PAID: { label: "Đã hoàn tất", color: "success" },
   CANCELLED: { label: "Đã hủy", color: "default" },
 };
@@ -50,27 +50,22 @@ function errorText(error: unknown): string {
 
 export default function StudentTuitionPage() {
   const { message } = App.useApp();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt>();
   const paymentKeyRef = useRef<string>("");
 
-  const semesterQuery = useQuery({
-    queryKey: ["semesters", "current"],
-    queryFn: fetchCurrentSemester,
-  });
-  const semesterId = semesterQuery.data?.id;
-
   const tuitionQuery = useQuery({
-    queryKey: ["tuition", "me", semesterId],
-    enabled: semesterId !== undefined,
-    queryFn: () => fetchMyTuition(semesterId),
+    queryKey: ["tuition", "me", user?.userId],
+    enabled: Boolean(user?.userId),
+    queryFn: fetchMyTuition,
   });
 
   const receiptsQuery = useQuery({
-    queryKey: ["receipts", "me", semesterId],
-    enabled: semesterId !== undefined,
-    queryFn: () => fetchMyReceipts(semesterId),
+    queryKey: ["receipts", "me", user?.userId],
+    enabled: Boolean(user?.userId),
+    queryFn: fetchMyReceipts,
   });
 
   const paymentMutation = useMutation({
@@ -93,7 +88,7 @@ export default function StudentTuitionPage() {
     onError: (error: unknown) => message.error(errorText(error)),
   });
 
-  if (semesterQuery.isLoading || tuitionQuery.isLoading) {
+  if (tuitionQuery.isLoading) {
     return (
       <div className="feature-loading">
         <Spin />
@@ -101,13 +96,13 @@ export default function StudentTuitionPage() {
     );
   }
 
-  if (semesterQuery.isError || tuitionQuery.isError) {
+  if (tuitionQuery.isError) {
     return (
       <Alert
         type="error"
         showIcon
         message="Không tải được thông tin học phí."
-        description={errorText(tuitionQuery.error ?? semesterQuery.error)}
+        description={errorText(tuitionQuery.error)}
         action={
           <Button size="small" onClick={() => void tuitionQuery.refetch()}>
             Thử lại
@@ -205,10 +200,7 @@ export default function StudentTuitionPage() {
     <div style={{ display: "grid", gap: 16 }}>
       <div className="feature-toolbar" style={{ justifyContent: "space-between" }}>
         <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại:{" "}
-          {semesterQuery.data
-            ? `${semesterQuery.data.semesterCode} · ${semesterQuery.data.name}`
-            : "2026.1"}
+          Học kỳ hiện tại: {DEFAULT_SEMESTER_LABEL}
         </Tag>
         <Space>
           <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
