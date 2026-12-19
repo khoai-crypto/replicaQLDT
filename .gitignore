@@ -22,3 +22,7 @@ frontend/dist/
 *.db-journal
 *.db-shm
 *.db-wal
+
+# Tooling caches & root virtualenvs
+.venv/
+.ruff_cache/

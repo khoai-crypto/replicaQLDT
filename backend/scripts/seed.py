@@ -65,7 +65,7 @@ def main() -> None:
                 TuitionRate(
                     cohort=None,
                     major=None,
-                    effective_from=date(2026, 12, 1),
+                    effective_from=date(2026, 12, 14),
                     effective_to=None,
                     price_per_credit=450000,
                     description="Đơn giá chuẩn kỳ 2026.2",

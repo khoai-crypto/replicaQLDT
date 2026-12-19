@@ -2636,5 +2636,5 @@ UPDATE SUBJECTS SET tuition_credits = 5.0 WHERE subject_id = 4;
 
 -- Đơn giá học phí mặc định cho học kỳ 2026.2
 INSERT INTO TUITION_RATES (rate_id, cohort, major, effective_from, effective_to, price_per_credit, description) VALUES
-  (1, NULL, NULL, '2026-12-01', NULL, 450000, 'Đơn giá chuẩn học kỳ 2026.2 (dữ liệu mẫu)'),
-  (2, 'K66', 'Công nghệ dữ liệu', '2026-12-01', NULL, 500000, 'Đơn giá ngành Công nghệ dữ liệu K66 kỳ 2026.2 (dữ liệu mẫu)');
+  (1, NULL, NULL, '2026-12-14', NULL, 450000, 'Đơn giá chuẩn học kỳ 2026.2 (dữ liệu mẫu)'),
+  (2, 'K66', 'Công nghệ dữ liệu', '2026-12-14', NULL, 500000, 'Đơn giá ngành Công nghệ dữ liệu K66 kỳ 2026.2 (dữ liệu mẫu)');

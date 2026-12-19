@@ -237,7 +237,7 @@ function resolveProtectedRoute(
       kind: "ok",
       menuKey: "/app/sections",
       title: "Danh sách sinh viên lớp",
-      element: <SectionRosterPage sectionId={Number(rosterMatch[1])} />,
+      element: <SectionRosterPage key={rosterMatch[1]} sectionId={Number(rosterMatch[1])} />,
     };
   }
 
@@ -252,7 +252,7 @@ function resolveProtectedRoute(
       return {
         kind: "ok",
         menuKey: "/app/sections",
-        element: <AdminCatalogPage resource="sections" />,
+        element: <AdminCatalogPage key="sections" resource="sections" />,
       };
     case "/app/registrations":
       return role === "STUDENT"
@@ -271,7 +271,7 @@ function resolveProtectedRoute(
         ? {
             kind: "ok",
             menuKey: "/app/subjects",
-            element: <AdminCatalogPage resource="subjects" />,
+            element: <AdminCatalogPage key="subjects" resource="subjects" />,
           }
         : { kind: "forbidden" };
     case "/app/timetable/manage":

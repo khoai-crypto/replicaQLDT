@@ -110,6 +110,6 @@ Tên bảng dùng `UPPER_SNAKE_CASE`, tên cột dùng `snake_case`. Mỗi bản
 
 ### Nhóm 3: Học phí & Biên lai Điện tử (4 bảng)
 11. `TUITION_RATES`: Bảng đơn giá 1 TCHP theo khóa, ngành và khoảng ngày hiệu lực (`rate_id`, `cohort`, `major`, `price_per_credit`, `effective_from`, `effective_to`, `description`, `created_by_user_id`, `created_at`).
-12. `TUITION_INVOICES`: Hóa đơn học phí kỳ `2026.2` của mỗi sinh viên (`invoice_id`, `student_id` [UNIQUE], `total_credits`, `total_tuition_credits`, `total_tuition`, `amount_due`, `amount_paid`, `status` [`UNPAID`/`PARTIALLY_PAID`/`PAID`/`CANCELLED`], `is_stale`, `generated_at`, `updated_at`).
+12. `TUITION_INVOICES`: Hóa đơn học phí kỳ `2026.2` của mỗi sinh viên (`invoice_id`, `student_id` [UNIQUE], `total_tuition`, `amount_due`, `amount_paid`, `status` [`UNPAID`/`PAID`/`CANCELLED`], `is_stale`, `created_at`, `updated_at`).
 13. `TUITION_INVOICE_ITEMS`: Snapshot chi tiết từng môn học trong hóa đơn (`item_id`, `invoice_id`, `subject_id`, `subject_code`, `subject_name`, `credits`, `tuition_credits`, `price_per_credit`, `amount`; duy nhất theo `(invoice_id, subject_id)`).
 14. `RECEIPTS`: Giao dịch thanh toán gộp chung với biên lai điện tử bất biến (`receipt_id`, `receipt_no` [`BL-2026.2-XXXXXX`], `invoice_id`, `student_id`, `amount`, `amount_in_words`, `idempotency_key`, `payment_method`, `note`, `issued_at`, `receipt_data` JSON bất biến; duy nhất theo `(student_id, idempotency_key)`).

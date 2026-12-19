@@ -2,6 +2,7 @@ from sqlalchemy import func, or_, select
 
 from app.entity.catalog.course_section import CourseSection
 from app.entity.catalog.subject import Subject
+from app.entity.tuition.tuition_invoice_item import TuitionInvoiceItem
 from app.repository.base import BaseRepository
 
 
@@ -37,6 +38,21 @@ class SubjectRepository(BaseRepository):
         """Số lớp học phần của môn (cho trường sectionCount và chặn xóa)."""
         stmt = select(func.count(CourseSection.id)).where(CourseSection.subject_id == subject_id)
         return self.db.scalar(stmt) or 0
+
+    def count_sections_by_subject_ids(self, subject_ids: list[int]) -> dict[int, int]:
+        if not subject_ids:
+            return {}
+        stmt = (
+            select(CourseSection.subject_id, func.count(CourseSection.id))
+            .where(CourseSection.subject_id.in_(subject_ids))
+            .group_by(CourseSection.subject_id)
+        )
+        return {sid: int(cnt) for sid, cnt in self.db.execute(stmt).all()}
+
+    def has_invoice_items(self, subject_id: int) -> bool:
+        """Kiểm tra môn học còn nằm trong chi tiết hóa đơn học phí hay không."""
+        stmt = select(TuitionInvoiceItem.id).where(TuitionInvoiceItem.subject_id == subject_id)
+        return self.db.scalars(stmt).first() is not None
 
     def add(self, subject: Subject) -> Subject:
         self.db.add(subject)

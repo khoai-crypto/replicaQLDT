@@ -17,10 +17,11 @@ class SubjectService:
 
     def list(self, keyword: str | None, paging: PageParams) -> Page[Subject]:
         items, total = self.subjects.search(keyword, paging.offset, paging.size, paging.sort)
+        counts = self.subjects.count_sections_by_subject_ids([s.id for s in items])
         dtos: list[Subject] = []
         for s in items:
             dto = Subject.model_validate(s)
-            dto.section_count = self.subjects.count_sections(s.id)
+            dto.section_count = counts.get(s.id, 0)
             dtos.append(dto)
         return Page.of(dtos, paging, total)
 
@@ -73,6 +74,11 @@ class SubjectService:
 
         if self.subjects.count_sections(subject_id) > 0:
             raise AppError(ErrorCode.SUBJECT_HAS_SECTIONS)
+        if self.subjects.has_invoice_items(subject_id):
+            raise AppError(
+                ErrorCode.SUBJECT_HAS_SECTIONS,
+                message="Không thể xóa môn học vì đã phát sinh trong hóa đơn học phí",
+            )
 
         self.subjects.delete(entity)
         self.db.commit()

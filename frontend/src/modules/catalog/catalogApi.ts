@@ -26,6 +26,7 @@ export async function fetchSections(params: {
   page: number;
   size: number;
   keyword?: string;
+  unitKeyword?: string;
   lecturerKeyword?: string;
 }): Promise<Page<Section>> {
   return (await api.get<Page<Section>>("/sections", { params })).data;

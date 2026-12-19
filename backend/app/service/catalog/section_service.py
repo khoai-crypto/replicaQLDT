@@ -394,7 +394,9 @@ class SectionService:
         if locked_students:
             rates = tuition_repo.list_rates()
             tuition_svc = TuitionService(self.db)
-            subj_map = tuition_repo.get_registered_students_and_subjects()
+            subj_map = tuition_repo.get_registered_students_and_subjects(
+                student_ids=affected_student_ids
+            )
             for student in locked_students:
                 inv = tuition_repo.get_invoice_by_student_for_update(student.id)
                 if inv is not None:

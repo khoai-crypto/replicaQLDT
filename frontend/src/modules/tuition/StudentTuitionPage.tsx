@@ -200,7 +200,7 @@ export default function StudentTuitionPage() {
     <div style={{ display: "grid", gap: 16 }}>
       <div className="feature-toolbar" style={{ justifyContent: "space-between" }}>
         <Tag icon={<CalendarOutlined />} color="processing">
-          Học kỳ hiện tại: {DEFAULT_SEMESTER_LABEL}
+          {DEFAULT_SEMESTER_LABEL}
         </Tag>
         <Space>
           <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
@@ -227,6 +227,19 @@ export default function StudentTuitionPage() {
           showIcon
           message="Danh sách lớp đăng ký của bạn đã thay đổi sau khi đã phát sinh giao dịch nộp tiền."
           description="Liên hệ Phòng Đào tạo để quyết toán lại hóa đơn nếu có chênh lệch tín chỉ."
+        />
+      )}
+
+      {receiptsQuery.isError && (
+        <Alert
+          type="error"
+          showIcon
+          message="Không tải được danh sách biên lai đã nộp."
+          action={
+            <Button size="small" onClick={() => void receiptsQuery.refetch()}>
+              Thử lại
+            </Button>
+          }
         />
       )}
 
@@ -281,17 +294,18 @@ export default function StudentTuitionPage() {
           },
           {
             key: "receipts",
-            label: `Hóa đơn đã nộp (${receipts.length})`,
+            label: `Biên lai đã nộp (${receipts.length})`,
             children: (
               <Card styles={{ body: { padding: 0 } }}>
                 <Table<Receipt>
                   rowKey="id"
                   size="small"
+                  loading={receiptsQuery.isLoading}
                   columns={receiptColumns}
                   dataSource={receipts}
                   pagination={{ pageSize: 10 }}
                   scroll={{ x: 760 }}
-                  locale={{ emptyText: <Empty description="Chưa có hóa đơn nào đã nộp." /> }}
+                  locale={{ emptyText: <Empty description="Chưa có biên lai nào được phát hành." /> }}
                 />
               </Card>
             ),

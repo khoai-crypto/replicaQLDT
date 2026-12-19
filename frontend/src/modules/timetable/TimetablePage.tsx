@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Empty, InputNumber, Spin } from "antd";
+import { CalendarOutlined } from "@ant-design/icons";
+import { Alert, Button, Empty, InputNumber, Spin, Tag } from "antd";
 import api, { readApiError, type UserRole } from "../../shared/api/client";
 import type { Timetable } from "../../shared/api/api-types";
 import {
   DAY_COLUMNS,
   DEFAULT_NUM_WEEKS,
+  DEFAULT_SEMESTER_LABEL,
   MAX_PERIODS_PER_DAY,
   formatWeeks,
 } from "../../shared/api/queryClient";
@@ -35,6 +37,7 @@ export default function TimetablePage({ role }: { role: UserRole }) {
 
   const timetableQuery = useQuery({
     queryKey: ["timetable", role, user?.userId, week ?? "default"],
+    enabled: Boolean(user?.userId),
     queryFn: async () => {
       const path = isLecturer ? "/lecturers/me/timetable" : "/students/me/timetable";
       const response = await api.get<Timetable>(path, {
@@ -63,7 +66,10 @@ export default function TimetablePage({ role }: { role: UserRole }) {
 
   return (
     <>
-      <div className="feature-toolbar">
+      <div className="feature-toolbar" style={{ justifyContent: "space-between" }}>
+        <Tag icon={<CalendarOutlined />} color="processing">
+          {DEFAULT_SEMESTER_LABEL}
+        </Tag>
         <div className="week-control">
           <Button
             aria-label="Tuần trước"

@@ -457,7 +457,7 @@ class TuitionService:
         # Cấp số biên lai trực tiếp từ khóa tự tăng receipt_id (không cần bảng RECEIPT_SEQUENCES)
         receipt = Receipt(
             receipt_no=f"PENDING-{uuid4().hex}",
-            invoice_id=invoice.id,
+            invoice=invoice,
             student_id=student.id,
             amount=amount,
             idempotency_key=request.idempotency_key,

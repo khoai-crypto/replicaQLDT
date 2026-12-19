@@ -31,6 +31,7 @@ export default function MyRegistrationsPage() {
 
   const registrationsQuery = useQuery({
     queryKey: ["registrations", user?.userId],
+    enabled: Boolean(user?.userId),
     queryFn: async () =>
       requireItems<Registration>((await api.get<ItemList<Registration>>("/registrations/me")).data),
   });
@@ -99,6 +100,7 @@ export default function MyRegistrationsPage() {
         <Card className="registration-summary-card">
           <div className="registration-summary-stats">
             <strong className="registration-summary-credit">{totalCredits} tín chỉ</strong>
+            <span>{registrations.length} lớp đã đăng ký</span>
           </div>
           <div className="registration-credit-progress">
             <Progress

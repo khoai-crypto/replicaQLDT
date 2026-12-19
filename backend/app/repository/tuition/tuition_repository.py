@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from sqlalchemy import case, delete, func, select
-from sqlalchemy.orm import joinedload, lazyload
+from sqlalchemy import case, delete, func, select, update
+from sqlalchemy.orm import joinedload, lazyload, selectinload
 
 from app.entity.auth.student import Student
 from app.entity.catalog.course_section import CourseSection
@@ -65,11 +65,10 @@ class TuitionRepository(BaseRepository):
         self.db.flush()
 
     def mark_invoices_stale(self, student_id: int | None = None) -> None:
-        stmt = select(TuitionInvoice)
+        stmt = update(TuitionInvoice).where(TuitionInvoice.is_stale.is_(False))
         if student_id is not None:
             stmt = stmt.where(TuitionInvoice.student_id == student_id)
-        for invoice in self.db.scalars(stmt):
-            invoice.is_stale = True
+        self.db.execute(stmt.values(is_stale=True))
 
     # ==================== TUITION INVOICES ====================
     def get_invoice(self, student_id: int) -> TuitionInvoice | None:
@@ -77,12 +76,13 @@ class TuitionRepository(BaseRepository):
             select(TuitionInvoice)
             .options(
                 joinedload(TuitionInvoice.student).joinedload(Student.user),
-                joinedload(TuitionInvoice.items).joinedload(TuitionInvoiceItem.subject),
-                joinedload(TuitionInvoice.receipts),
+                selectinload(TuitionInvoice.items).joinedload(TuitionInvoiceItem.subject),
+                selectinload(TuitionInvoice.receipts),
             )
             .where(TuitionInvoice.student_id == student_id)
+            .execution_options(populate_existing=True)
         )
-        return self.db.scalars(stmt).unique().first()
+        return self.db.scalars(stmt).first()
 
     def get_invoice_by_student_for_update(self, student_id: int) -> TuitionInvoice | None:
         stmt = (
@@ -219,7 +219,9 @@ class TuitionRepository(BaseRepository):
 
     # ==================== BATCH HELPERS ====================
     def get_registered_students_and_subjects(
-        self, student_id: int | None = None
+        self,
+        student_id: int | None = None,
+        student_ids: list[int] | None = None,
     ) -> dict[int, list[Subject]]:
         """Lấy danh sách môn học đã đăng ký theo từng sinh viên trong 1 query tránh N+1."""
         stmt = (
@@ -229,6 +231,10 @@ class TuitionRepository(BaseRepository):
         )
         if student_id is not None:
             stmt = stmt.where(Registration.student_id == student_id)
+        elif student_ids is not None:
+            if not student_ids:
+                return {}
+            stmt = stmt.where(Registration.student_id.in_(student_ids))
 
         rows = self.db.execute(stmt).all()
         result: dict[int, list[Subject]] = {}
