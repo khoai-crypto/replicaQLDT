@@ -1,29 +1,26 @@
 :root {
-  --font-family: "Segoe UI", "Noto Sans", Arial, sans-serif;
+  font-family: "Segoe UI", Arial, "Noto Sans", sans-serif;
+  color: #24282b;
+  background: #f3f5f4;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
   --ink: #202a33;
-  --muted: #64717c;
-  --line: #e1e6eb;
+  --muted: #68727a;
+  --line: #e1e5e8;
   --paper: #ffffff;
   --red: #a6192e;
   --red-dark: #7e1424;
   --green: #38745e;
   --gold: #c6a25a;
   --surface: #ffffff;
-  --surface-soft: #f7f8fa;
-  --canvas: #f3f5f8;
+  --canvas: #f4f6f8;
   --radius: 8px;
-  font-family: var(--font-family);
-  color: var(--ink);
-  background: var(--canvas);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
 }
 
 * { box-sizing: border-box; }
-html, body, #root { min-height: 100%; }
 body { min-width: 320px; min-height: 100vh; margin: 0; font-size: 14px; line-height: 1.55; }
-button, input, textarea, select { font: inherit; }
+button, input { font: inherit; }
 
 .login-page {
   min-height: 100vh;
@@ -68,12 +65,7 @@ button, input, textarea, select { font: inherit; }
   font-size: 21px;
   font-weight: 700;
   border-radius: 2px;
-  font-family: var(--font-family);
-}
-.brand-mark.logo-mark {
-  display: block;
-  background: transparent;
-  object-fit: contain;
+  font-family: Georgia, serif;
 }
 .brand-lockup strong, .portal-brand-text strong { display: block; font-size: 11px; letter-spacing: .7px; }
 .brand-lockup span, .portal-brand-text span { display: block; color: var(--muted); font-size: 10px; margin-top: 4px; }
@@ -153,8 +145,8 @@ button, input, textarea, select { font: inherit; }
 .feature-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .semester-select { width: min(100%, 310px); }
 .section-search { width: min(100%, 340px); }
-.unit-search { width: min(100%, 220px); }
 .lecturer-search { width: min(100%, 220px); }
+.lecturer-section-search { width: min(100%, 360px); }
 .day-filter { width: min(100%, 190px); }
 .shift-filter { width: min(100%, 190px); }
 .registration-filter-toolbar { align-items: stretch; }
@@ -166,6 +158,12 @@ button, input, textarea, select { font: inherit; }
 .feature-pagination { display: flex; justify-content: flex-end; padding-block: 6px 18px; }
 .section-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 14px; }
 .section-card { border-radius: var(--radius); border-color: var(--line); }
+.tuition-summary-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; padding: 12px 16px; border-top: 1px solid var(--line); background: #fafbfc; }
+.tuition-summary-bar > div { display: grid; gap: 2px; min-width: 0; }
+.tuition-summary-bar span { color: var(--muted); font-size: 11px; }
+.tuition-summary-bar strong { color: var(--ink); font-size: 14px; font-weight: 650; }
+.tuition-summary-bar .tuition-balance-due { color: var(--red); }
+.tuition-summary-bar .tuition-balance-paid { color: var(--green); }
 .registration-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; align-items: start; }
 .registration-section-heading { display: flex; align-items: end; justify-content: space-between; margin-bottom: 14px; }
 .registration-section-heading .eyebrow { margin: 0 0 4px; font-size: 9px; }
@@ -191,7 +189,7 @@ button, input, textarea, select { font: inherit; }
 .registration-timetable .ant-card-head-title { font-size: 16px; }
 .timetable-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
 .registration-timetable-scroll { overflow-x: auto; }
-.registration-timetable-grid { display: grid; grid-template-columns: 80px repeat(6, minmax(130px, 1fr)); grid-template-rows: 42px repeat(10, 48px); min-width: 860px; position: relative; border: 1px solid var(--line); }
+.registration-timetable-grid { display: grid; grid-template-columns: 80px repeat(7, minmax(130px, 1fr)); grid-template-rows: 42px repeat(12, 48px); min-width: 990px; position: relative; border: 1px solid var(--line); }
 .registration-timetable-corner, .registration-timetable-day, .registration-timetable-period { display: flex; align-items: center; justify-content: center; border-right: 1px solid #e8ebe8; border-bottom: 1px solid #e8ebe8; }
 .registration-timetable-corner { color: var(--muted); font-size: 10px; font-weight: 700; }
 .registration-timetable-day { background: #f8f9f7; color: #4c565c; font-size: 11px; font-weight: 700; }
@@ -209,12 +207,11 @@ button, input, textarea, select { font: inherit; }
 .registered-dot { background: var(--green); }.cart-dot { background: var(--red); }.conflict-dot { background: #d46b32; }
 .registration-summary-card { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(240px, 1.3fr) auto; align-items: center; gap: 22px; }
 .registration-summary-card .ant-card-body { display: contents; }
-.registration-summary-card > div:first-child { display: grid; gap: 3px; }
-.registration-summary-card .eyebrow { margin: 0; font-size: 9px; }
-.registration-summary-card strong { color: var(--ink); font-size: 16px; }
-.registration-summary-card > div:first-child > span:last-child { color: var(--muted); font-size: 12px; }
-.registration-credit-progress { display: grid; gap: 5px; }
+.registration-summary-card .registration-summary-stats { display: flex; align-items: baseline; flex-wrap: nowrap; gap: 6px; }
+.registration-summary-card .registration-summary-credit { color: var(--ink); font-size: 16px; font-weight: 600; white-space: nowrap; }
+.registration-credit-progress { display: grid; align-self: center; gap: 5px; }
 .registration-credit-progress > span { color: var(--muted); font-size: 11px; }
+.registration-summary-card .ant-tag { align-self: center; justify-self: end; }
 .section-card .ant-card-body { display: flex; flex-direction: column; min-height: 226px; padding: 18px; }
 .section-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .section-code { color: var(--red); font-size: 11px; font-weight: 700; letter-spacing: .3px; }
@@ -222,6 +219,11 @@ button, input, textarea, select { font: inherit; }
 .section-card h3, .registration-card h3 { font-size: 15px; line-height: 1.5; font-weight: 600; margin: 15px 0 4px; }
 .section-subtitle { color: var(--muted); font-size: 11px; margin: 0; }
 .section-details { display: flex; flex-direction: column; gap: 7px; color: #626a68; font-size: 11px; line-height: 1.5; margin-top: 15px; }
+.academic-records-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-block: 12px; }
+.academic-records-summary > span { color: var(--muted); }
+.academic-records-summary-separator { font-weight: 700; }
+.section-roster-subtitle { display: flex; align-items: center; min-height: 28px; }
+.section-roster-subtitle .ant-tag { margin: 0; font-size: 12px; font-weight: 600; }
 .section-card-action { display: flex; justify-content: flex-end; align-items: center; margin-top: auto; padding-top: 16px; }
 .registration-list { display: grid; gap: 12px; }
 .registration-card { border-radius: 3px; border-color: var(--line); }
@@ -229,7 +231,7 @@ button, input, textarea, select { font: inherit; }
 .registration-card-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .registration-card h3 { margin-top: 12px; }
 .timetable-scroll { overflow-x: auto; border: 1px solid var(--line); background: #fff; }
-.timetable-grid { display: grid; grid-template-columns: 54px repeat(6, minmax(136px, 1fr)); grid-template-rows: 54px repeat(10, 48px); min-width: 870px; position: relative; }
+.timetable-grid { display: grid; grid-template-columns: 54px repeat(7, minmax(128px, 1fr)); grid-template-rows: 54px repeat(12, 48px); min-width: 950px; position: relative; }
 .timetable-corner, .timetable-day, .timetable-period { display: flex; align-items: center; justify-content: center; border-right: 1px solid #e8ebe8; border-bottom: 1px solid #e8ebe8; }
 .timetable-corner { grid-column: 1; grid-row: 1; color: #727a77; font-size: 10px; font-weight: 700; }
 .timetable-day { grid-row: 1; flex-direction: column; gap: 3px; background: #f8f9f7; font-size: 10px; }
@@ -242,7 +244,7 @@ button, input, textarea, select { font: inherit; }
 /* Shared type, control, table, and card system across public and authenticated pages. */
 .ant-typography, .ant-btn, .ant-input, .ant-input-number, .ant-select, .ant-table,
 .ant-form, .ant-menu, .ant-tag, .ant-alert, .ant-pagination, .ant-modal,
-.ant-card, .ant-statistic { font-family: var(--font-family); }
+.ant-card, .ant-statistic { font-family: "Segoe UI", Arial, "Noto Sans", sans-serif; }
 .ant-card { border-radius: var(--radius); border-color: var(--line); box-shadow: 0 2px 10px rgba(24, 39, 52, .035); }
 .ant-card-head { min-height: 54px; border-bottom-color: #edf0f2; }
 .ant-card-head-title { font-size: 15px; font-weight: 650; }
@@ -303,123 +305,4 @@ button, input, textarea, select { font: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
-}
-
-/* Project-wide typography and layout normalization. */
-body, button, input, textarea, select,
-.ant-app, .ant-typography, .ant-btn, .ant-input, .ant-input-number,
-.ant-select, .ant-table, .ant-form, .ant-menu, .ant-tag, .ant-alert,
-.ant-pagination, .ant-modal, .ant-card, .ant-statistic {
-  font-family: var(--font-family);
-}
-
-.login-page,
-.app-loading,
-.access-denied,
-.not-found {
-  background: var(--canvas);
-}
-
-.brand-lockup strong,
-.portal-brand-text strong { font-size: 12px; }
-.brand-lockup span,
-.portal-brand-text span { font-size: 11px; }
-.login-top-note,
-.login-footer { font-size: 11px; letter-spacing: .08em; }
-.eyebrow,
-.page-kicker { font-size: 11px; letter-spacing: .1em; }
-.login-description { color: var(--muted); }
-.login-footnote { font-size: 12px; color: var(--muted); }
-.panel-heading .eyebrow { font-size: 10px; }
-.login-panel .ant-form-item-label > label { font-size: 14px; }
-
-.portal-sider .ant-menu { font-size: 14px; }
-.portal-sider .ant-menu-item { font-size: 14px; }
-.nav-caption { font-size: 11px; }
-.role-indicator,
-.sider-bottom .ant-btn { font-size: 13px; }
-.header-breadcrumb { font-size: 14px; }
-.header-role { font-size: 13px; }
-.portal-content { padding: clamp(20px, 3vw, 40px); }
-.portal-content > .ant-typography { font-size: clamp(24px, 2vw, 30px); }
-.work-area-title { font-size: 14px; }
-.work-area-state { font-size: 11px; letter-spacing: .04em; }
-.work-area-body p { font-size: 13px; }
-
-.registration-section-heading .eyebrow,
-.registration-summary-card .eyebrow,
-.registration-card .section-code,
-.section-card .section-code { font-size: 12px; }
-.section-subtitle,
-.section-details,
-.cart-item small,
-.cart-item strong,
-.cart-item span,
-.cart-summary span,
-.cart-alert,
-.timetable-hint,
-.timetable-legend,
-.registration-filter-options { font-size: 12px; }
-.section-card h3,
-.registration-card h3 { font-size: 16px; }
-.registration-timetable-event,
-.timetable-event { font-size: 11px; }
-.registration-timetable-event strong,
-.timetable-event strong { font-size: 11px; }
-
-.portal-layout,
-.portal-layout > .ant-layout,
-.portal-layout .ant-layout-content,
-.portal-content,
-.module-content,
-.module-content > * {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.portal-content { width: 100%; }
-.ant-card,
-.ant-card-body,
-.ant-table-wrapper { min-width: 0; }
-.ant-table-wrapper { width: 100%; max-width: 100%; overflow-x: auto; }
-.ant-modal { max-width: calc(100vw - 24px); }
-.ant-modal-body { max-height: calc(100dvh - 200px); overflow-y: auto; }
-.feature-toolbar > * { min-width: 0; }
-.registration-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 330px); }
-
-@media (max-width: 1100px) {
-  .registration-layout { grid-template-columns: minmax(0, 1fr); }
-}
-
-@media (max-width: 760px) {
-  .portal-header { height: auto; min-height: 64px; padding-block: 10px; flex-wrap: wrap; }
-  .header-breadcrumb {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-  }
-  .portal-content { padding: 22px 16px; }
-  .portal-content > .ant-typography { font-size: 24px; }
-  .login-topbar, .login-footer { gap: 12px; }
-  .brand-lockup strong,
-  .portal-brand-text strong { font-size: 11px; }
-  .brand-lockup span,
-  .portal-brand-text span { font-size: 10px; }
-  .feature-toolbar > *,
-  .feature-toolbar .ant-space { max-width: 100%; }
-  .feature-toolbar .ant-input,
-  .feature-toolbar .ant-select,
-  .feature-toolbar .ant-input-affix-wrapper { max-width: 100%; }
-}
-
-@media (max-width: 480px) {
-  .portal-content { padding-inline: 12px; }
-  .header-role { padding: 5px 9px; }
-  .login-panel { padding: 22px 16px 18px; }
-  .login-main { width: calc(100% - 24px); }
-  .registration-card .ant-card-body { padding: 14px; }
-  .ant-modal { margin-inline: 12px; }
 }

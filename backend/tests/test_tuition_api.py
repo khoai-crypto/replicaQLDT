@@ -87,6 +87,7 @@ def test_student_payment_is_idempotent_and_receipt_pdf_is_available(client, db_s
     assert pdf_response.headers["content-type"] == "application/pdf"
     assert receipt["receiptNo"].encode() in pdf_response.content
     assert pdf_response.content.startswith(b"%PDF-")
+    assert b"/Subtype /Image" in pdf_response.content
     assert "filename*=UTF-8''" in pdf_response.headers["content-disposition"]
     assert db_session.scalar(select(func.count(Receipt.id))) == 1
 

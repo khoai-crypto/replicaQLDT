@@ -22,18 +22,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Section, SectionUpdateRequest } from "../../shared/api/api-types";
 import { readApiError } from "../../shared/api/client";
 import {
-  DAY_COLUMNS,
   DEFAULT_NUM_WEEKS,
   DEFAULT_SEMESTER_LABEL,
   MAX_PERIODS_PER_DAY,
-  WEEK_TYPE_OPTIONS,
-  formatWeeks,
 } from "../../shared/api/queryClient";
-import { useDebouncedValue } from "../../shared/hooks/useDebouncedValue";
 import { fetchLookups, fetchSections, updateSection } from "../catalog/catalogApi";
 
 const PAGE_SIZE = 10;
-const DAY_OPTIONS = DAY_COLUMNS.map((value) => ({
+const DAY_OPTIONS = [2, 3, 4, 5, 6, 7].map((value) => ({
   value,
   label: `Thứ ${value}`,
 }));
@@ -42,13 +38,13 @@ function scheduleLabel(section: Section) {
   const day =
     DAY_OPTIONS.find((option) => option.value === section.dayOfWeek)?.label ??
     `Thứ ${section.dayOfWeek}`;
-  return `${day} · Tiết ${section.startPeriod}-${section.endPeriod} · Tuần ${formatWeeks(section.startWeek, section.endWeek, section.weekType)}`;
+  return `${day} · Tiết ${section.startPeriod}-${section.endPeriod} · Tuần ${section.startWeek}-${section.endWeek}`;
 }
 
 function updateErrorMessage(error: unknown) {
   const body = readApiError(error);
   if (body?.error === "SCHEDULE_CONFLICT") {
-    const reasons = body.details?.map((detail) => detail.message).filter(Boolean).join("; ");
+    const reasons = body.details.map((detail) => detail.message).filter(Boolean).join("; ");
     return reasons || "Giảng viên hoặc phòng đã được phân công trong khung giờ này.";
   }
   if (body?.details?.length)
@@ -59,28 +55,21 @@ function updateErrorMessage(error: unknown) {
 export default function AdminTimetablePage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm<SectionUpdateRequest>();
-  const watchedRoomId = Form.useWatch("roomId", form);
   const [selectedId, setSelectedId] = useState<number>();
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState("");
-  const debouncedKeyword = useDebouncedValue(keyword);
   const lookupsQuery = useQuery({ queryKey: ["catalog", "lookups"], queryFn: fetchLookups });
   const sectionsQuery = useQuery({
-    queryKey: ["sections", "admin", page, debouncedKeyword],
-    staleTime: 0,
+    queryKey: ["sections", "admin", page, keyword],
     queryFn: () =>
       fetchSections({
         page,
         size: PAGE_SIZE,
-        keyword: debouncedKeyword.trim() || undefined,
+        keyword: keyword || undefined,
       }),
   });
   const sections = sectionsQuery.data?.items ?? [];
   const selected = sections.find((section) => section.id === selectedId) ?? sections[0];
-  const selectedRoomCapacity =
-    lookupsQuery.data?.rooms.find((room) => room.id === (watchedRoomId ?? selected?.room.id))
-      ?.capacity ?? selected?.room.capacity;
 
   const saveMutation = useMutation({
     mutationFn: ({ id, body }: { id: number; body: SectionUpdateRequest }) =>
@@ -98,7 +87,7 @@ export default function AdminTimetablePage() {
       title: "Lớp học phần",
       dataIndex: "sectionCode",
       key: "sectionCode",
-      width: 140,
+      width: 150,
       render: (code: string, record) => (
         <Typography.Link onClick={() => setSelectedId(record.id)}>{code}</Typography.Link>
       ),
@@ -116,23 +105,19 @@ export default function AdminTimetablePage() {
         </Space>
       ),
     },
-    {
-      title: "Giảng viên",
-      key: "lecturer",
-      render: (_, record) => record.lecturer.fullName,
-      width: 180,
-    },
+    { title: "Giảng viên", key: "lecturer", render: (_, record) => record.lecturer.fullName, width: 180 },
     {
       title: "Phòng",
       key: "room",
       render: (_, record) => <Tag color="blue">{record.room.roomCode}</Tag>,
-      width: 110,
+      width: 120,
     },
+    { title: "Lịch học", key: "schedule", render: (_, record) => scheduleLabel(record), width: 230 },
     {
-      title: "Lịch học",
-      key: "schedule",
-      render: (_, record) => scheduleLabel(record),
-      width: 250,
+      title: "Sĩ số",
+      key: "capacity",
+      render: (_, record) => `${record.currentEnrollment}/${record.maxCapacity}`,
+      width: 85,
     },
   ];
 
@@ -144,21 +129,25 @@ export default function AdminTimetablePage() {
         .admin-timetable-page { display: grid; gap: 18px; }
         .admin-timetable-heading { align-items: flex-end; display: flex; justify-content: space-between; gap: 16px; }
         .admin-timetable-heading h2 { margin: 0 0 6px !important; }
-        .admin-timetable-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; max-width: 820px; }
-        .admin-timetable-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
-        .admin-timetable-toolbar { display: flex; justify-content: flex-start; padding: 16px 16px 0; gap: 12px; }
+        .admin-timetable-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .admin-timetable-stats .ant-card-body { padding: 12px; }
+        .admin-timetable-stats .ant-statistic-title { font-size: 12px; margin-bottom: 4px; }
+        .admin-timetable-stats .ant-statistic-content { font-size: 20px; line-height: 1.3; }
+        .admin-timetable-selected-code { font-size: 20px; line-height: 1.3; }
+        .admin-timetable-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+        .admin-timetable-toolbar { display: flex; justify-content: space-between; padding: 16px 16px 0; gap: 12px; }
         .admin-timetable-toolbar .ant-input-affix-wrapper { max-width: 360px; }
         .admin-timetable-form .ant-form-item { margin-bottom: 14px; }
         .admin-timetable-form .ant-form-item-label { padding-bottom: 4px; }
-        .admin-timetable-lock-note { display: block; margin: -6px 0 12px; font-size: 12px; }
-        @media (max-width: 1440px) { .admin-timetable-layout { grid-template-columns: minmax(0, 1fr); } }
-        @media (max-width: 640px) { .admin-timetable-heading { align-items: flex-start; flex-direction: column; } .admin-timetable-stats { grid-template-columns: 1fr; gap: 10px; } .admin-timetable-toolbar { flex-direction: column; } .admin-timetable-toolbar .ant-input-affix-wrapper { max-width: none; width: 100%; } }
+        .admin-timetable-mobile-note { display: none; }
+        @media (max-width: 1100px) { .admin-timetable-layout { grid-template-columns: 1fr; } }
+        @media (max-width: 640px) { .admin-timetable-heading { align-items: flex-start; flex-direction: column; } .admin-timetable-stats { grid-template-columns: 1fr; gap: 10px; } .admin-timetable-toolbar { flex-direction: column; } .admin-timetable-toolbar .ant-input-affix-wrapper { max-width: none; width: 100%; } .admin-timetable-mobile-note { display: block; } }
       `}</style>
 
       <header className="admin-timetable-heading">
         <div>
           <Typography.Text type="secondary">
-            Chọn lớp để cập nhật phòng, giảng viên hoặc lịch học.
+            Chỉnh sửa lịch lớp, phòng và giảng viên. Backend kiểm tra xung đột trước khi lưu.
           </Typography.Text>
         </div>
         <Tag icon={<CalendarOutlined />} color="processing">
@@ -173,7 +162,12 @@ export default function AdminTimetablePage() {
           message="Không tải được dữ liệu quản trị"
           description="Kiểm tra kết nối hoặc quyền ADMIN rồi thử lại."
           action={
-            <Button size="small" onClick={() => void lookupsQuery.refetch()}>
+            <Button
+              size="small"
+              onClick={() => {
+                void lookupsQuery.refetch();
+              }}
+            >
               Thử lại
             </Button>
           }
@@ -181,23 +175,33 @@ export default function AdminTimetablePage() {
       )}
 
       <div className="admin-timetable-stats">
-        <Card>
+        <Card size="small">
           <Statistic
-            title="Tổng số lớp"
+            title={<span style={{ fontSize: 12 }}>Lớp trong học kỳ</span>}
             value={sectionsQuery.data?.totalItems ?? 0}
             loading={sectionsQuery.isLoading}
+            valueStyle={{ fontSize: 20 }}
           />
         </Card>
-        <Card>
+        <Card size="small">
           <Statistic
-            title="Sĩ số lớp"
+            title={<span style={{ fontSize: 12 }}>Đang chọn</span>}
+            valueRender={() => (
+              <span className="admin-timetable-selected-code">{selected?.sectionCode ?? "—"}</span>
+            )}
+          />
+        </Card>
+        <Card size="small">
+          <Statistic
+            title={<span style={{ fontSize: 12 }}>Sĩ số lớp</span>}
             value={selected ? `${selected.currentEnrollment}/${selected.maxCapacity}` : "—"}
+            valueStyle={{ fontSize: 20 }}
           />
         </Card>
       </div>
 
       <div className="admin-timetable-layout">
-        <Card title="Chọn lớp học phần" styles={{ body: { padding: 0 } }}>
+        <Card title="Danh sách lớp học phần" styles={{ body: { padding: 0 } }}>
           <div className="admin-timetable-toolbar">
             <Input
               allowClear
@@ -210,6 +214,9 @@ export default function AdminTimetablePage() {
                 setPage(1);
               }}
             />
+            <Typography.Text type="secondary">
+              {sectionsQuery.data?.totalItems ?? 0} lớp
+            </Typography.Text>
           </div>
           {sectionsQuery.isLoading && (
             <div style={{ padding: 36, textAlign: "center" }}>
@@ -238,7 +245,7 @@ export default function AdminTimetablePage() {
               size="middle"
               columns={columns}
               dataSource={sections}
-              scroll={{ x: 980 }}
+              scroll={{ x: 1050 }}
               rowSelection={{
                 type: "radio",
                 selectedRowKeys: selected ? [selected.id] : [],
@@ -250,20 +257,20 @@ export default function AdminTimetablePage() {
                 pageSize: PAGE_SIZE,
                 total: sectionsQuery.data.totalItems,
                 showSizeChanger: false,
+                showTotal: (total) => `Tổng ${total} lớp`,
               }}
               onChange={onPageChange}
             />
           )}
         </Card>
 
-        <Card title={selected ? `Cập nhật lớp ${selected.sectionCode}` : "Thông tin lớp học"}>
+        <Card title={selected ? `Điều chỉnh ${selected.sectionCode}` : "Thông tin phân công"}>
           {selected ? (
             <>
               <Typography.Paragraph type="secondary">
                 {selected.subject.name} · {selected.subject.credits} tín chỉ
               </Typography.Paragraph>
               <Form<SectionUpdateRequest>
-                form={form}
                 key={selected.id}
                 className="admin-timetable-form"
                 layout="vertical"
@@ -276,7 +283,6 @@ export default function AdminTimetablePage() {
                   endPeriod: selected.endPeriod,
                   startWeek: selected.startWeek,
                   endWeek: selected.endWeek,
-                  weekType: selected.weekType,
                   maxCapacity: selected.maxCapacity,
                 }}
                 onFinish={(body) => saveMutation.mutate({ id: selected.id, body })}
@@ -293,7 +299,7 @@ export default function AdminTimetablePage() {
                   />
                 </Form.Item>
                 {selected.currentEnrollment > 0 && (
-                  <Typography.Text className="admin-timetable-lock-note" type="warning">
+                  <Typography.Text className="admin-timetable-mobile-note" type="warning">
                     Không thể đổi môn khi lớp đã có sinh viên đăng ký.
                   </Typography.Text>
                 )}
@@ -317,72 +323,45 @@ export default function AdminTimetablePage() {
                     }))}
                   />
                 </Form.Item>
-                <Form.Item
-                  label="Thứ trong tuần (Thứ 2–Thứ 7)"
-                  name="dayOfWeek"
-                  rules={[{ required: true }]}
-                >
+                <Form.Item label="Thứ trong tuần" name="dayOfWeek" rules={[{ required: true }]}>
                   <Select options={DAY_OPTIONS} />
                 </Form.Item>
                 <Space size={12} style={{ display: "flex" }}>
-                  <Form.Item
-                    label="Tiết bắt đầu (1–10)"
-                    name="startPeriod"
-                    rules={[{ required: true }]}
-                    style={{ flex: 1 }}
-                  >
+                  <Form.Item label="Tiết bắt đầu" name="startPeriod" rules={[{ required: true }]}>
                     <InputNumber min={1} max={MAX_PERIODS_PER_DAY} style={{ width: "100%" }} />
                   </Form.Item>
-                  <Form.Item
-                    label="Tiết kết thúc (1–10)"
-                    name="endPeriod"
-                    rules={[{ required: true }]}
-                    style={{ flex: 1 }}
-                  >
+                  <Form.Item label="Tiết kết thúc" name="endPeriod" rules={[{ required: true }]}>
                     <InputNumber min={1} max={MAX_PERIODS_PER_DAY} style={{ width: "100%" }} />
                   </Form.Item>
                 </Space>
                 <Space size={12} style={{ display: "flex" }}>
-                  <Form.Item
-                    label="Tuần bắt đầu"
-                    name="startWeek"
-                    rules={[{ required: true }]}
-                    style={{ flex: 1 }}
-                  >
-                    <InputNumber min={1} max={DEFAULT_NUM_WEEKS} style={{ width: "100%" }} />
+                  <Form.Item label="Tuần bắt đầu" name="startWeek" rules={[{ required: true }]}>
+                    <InputNumber
+                      min={1}
+                      max={DEFAULT_NUM_WEEKS}
+                      style={{ width: "100%" }}
+                    />
                   </Form.Item>
-                  <Form.Item
-                    label="Tuần kết thúc"
-                    name="endWeek"
-                    rules={[{ required: true }]}
-                    style={{ flex: 1 }}
-                  >
-                    <InputNumber min={1} max={DEFAULT_NUM_WEEKS} style={{ width: "100%" }} />
+                  <Form.Item label="Tuần kết thúc" name="endWeek" rules={[{ required: true }]}>
+                    <InputNumber
+                      min={1}
+                      max={DEFAULT_NUM_WEEKS}
+                      style={{ width: "100%" }}
+                    />
                   </Form.Item>
                 </Space>
-                <Form.Item label="Kiểu tuần học" name="weekType" rules={[{ required: true }]}>
-                  <Select options={WEEK_TYPE_OPTIONS} />
-                </Form.Item>
-                <Form.Item
-                  label={
-                    selectedRoomCapacity
-                      ? `Sĩ số tối đa (tối đa ${selectedRoomCapacity} chỗ theo phòng)`
-                      : "Sĩ số tối đa"
-                  }
-                  name="maxCapacity"
-                  rules={[{ required: true }]}
-                >
+                <Form.Item label="Sĩ số tối đa" name="maxCapacity" rules={[{ required: true }]}>
                   <InputNumber
                     min={Math.max(selected.currentEnrollment, 1)}
-                    max={selectedRoomCapacity}
+                    max={selected.room.capacity}
                     style={{ width: "100%" }}
                   />
                 </Form.Item>
                 <Alert
                   type="info"
                   showIcon
-                  message="Lưu ý khi cập nhật"
-                  description="Hệ thống tự kiểm tra trùng lịch và sức chứa. Một số thông tin bị khóa khi lớp đã có đăng ký hoặc điểm danh."
+                  message="Kiểm tra lịch phía máy chủ"
+                  description="Hệ thống sẽ từ chối nếu phòng hoặc giảng viên bị trùng lịch, sức chứa không hợp lệ hoặc lớp có ràng buộc đăng ký."
                 />
                 <Button
                   type="primary"
@@ -391,12 +370,12 @@ export default function AdminTimetablePage() {
                   loading={saveMutation.isPending}
                   style={{ marginTop: 16 }}
                 >
-                  Lưu thay đổi
+                  Lưu phân công
                 </Button>
               </Form>
             </>
           ) : (
-            <Empty description="Chọn lớp học phần để cập nhật lịch." />
+            <Empty description="Chọn lớp học phần để chỉnh sửa lịch." />
           )}
         </Card>
       </div>

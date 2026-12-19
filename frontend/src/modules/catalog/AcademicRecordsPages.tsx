@@ -156,8 +156,10 @@ export function SectionAttendancePage({ sectionId }: { sectionId: number }) {
       {attendanceQuery.data && (
         <>
           <div className="academic-records-summary">
-            <Tag color="processing">{attendanceQuery.data.sectionCode}</Tag>
             <span>Ngày học: {attendanceQuery.data.classDate}</span>
+            <span className="academic-records-summary-separator" aria-hidden="true">
+              ·
+            </span>
             <span>{attendanceQuery.data.items.length} sinh viên</span>
           </div>
           <Table<AttendanceEntry>
@@ -293,7 +295,6 @@ export function SectionGradebookPage({ sectionId }: { sectionId: number }) {
       {gradeBookQuery.data && (
         <>
           <div className="academic-records-summary">
-            <Tag color="processing">{gradeBookQuery.data.sectionCode}</Tag>
             {gradeBookQuery.data.components.map((component) => (
               <Tag key={component.id}>
                 {component.name}: {component.weightPercentage}% · tối đa {component.maxScore}
